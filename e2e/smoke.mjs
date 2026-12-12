@@ -592,15 +592,15 @@ try {
       } } };`,
     });
   });
-  await acct.goto(url + '#settings');
-  await acct.getByRole('heading', { name: 'Settings' }).waitFor();
+  await acct.goto(url + '#practice');
+  await acct.getByTestId('account-chip').waitFor();
   await acct.waitForTimeout(500);
   assert.equal(calls.length, 0, 'a device that never signed in makes no request to the server');
-  assert.equal(googleLoads, 0, 'and does not load Google until the section is opened');
-  await acct.getByText('Account', { exact: true }).click();
+  assert.equal(googleLoads, 0, 'and does not load Google until the menu is opened');
+  await acct.getByTestId('account-chip').click();
   await acct.locator('#google-stub').waitFor();
   assert.equal(googleLoads, 1);
-  assert.deepEqual(calls, [], 'opening the section while signed out asks the server nothing');
+  assert.deepEqual(calls, [], 'opening the menu while signed out asks the server nothing');
   await acct.locator('#google-stub').click();
   await acct.getByText('Signed in with Google.').waitFor();
   await acct.getByText('Account ID: 10203').waitFor();
@@ -608,29 +608,31 @@ try {
   await acct.screenshot({ path: SHOTS + '15-account.png' });
   // The next visit asks the server who is signed in.
   await acct.reload();
-  await acct.getByText('Account', { exact: true }).click();
+  await acct.getByTestId('account-chip').click();
   await acct.getByText('Account ID: 10203').waitFor();
   await acct.getByRole('button', { name: 'Sign out' }).click();
-  await acct.getByText('Signed out.').waitFor();
   assert.equal(signedIn, false);
   await acct.locator('#google-stub').waitFor();
   await acct.locator('#google-stub').click();
   await persist(acct);
   await saved(acct);
+  // Clicking elsewhere closed the menu, as it should.
+  await acct.getByRole('dialog').waitFor({ state: 'detached' });
+  await acct.getByTestId('account-chip').click();
   await acct.getByRole('button', { name: 'Delete account' }).click();
   await acct.getByText('Account deleted.').waitFor();
   assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), null);
   assert.ok((await saved(acct)).progress, 'the data in the browser is kept');
-  step('sign-in is optional: nothing is asked of the server or Google until it is used, and sign out and delete work');
+  step('sign-in is optional and always at hand: nothing is asked of the server or Google until the menu is used, and sign out and delete work');
 
   // Offline, or on a dev server with no API: the section says so.
   const away = await newPage({}, noKit);
   await away.addInitScript(() => localStorage.setItem('touchdrummer-account', '1'));
   await away.route('**/api/me', (route) => route.abort());
   await away.goto(url + '#settings');
-  await away.getByText('Account', { exact: true }).click();
+  await away.getByTestId('account-chip').click();
   await away.getByText('Sign-in is not available right now.').waitFor();
-  step('with the server out of reach the account section says sign-in is not available');
+  step('with the server out of reach the account menu says sign-in is not available');
 
   // ---- Sync between devices -------------------------------------------------------------------
   // One pretend server shared by several pages.
@@ -679,7 +681,7 @@ try {
   assert.equal(cloud.data.progress.history[0].take, undefined, 'recordings stay on the device');
   assert.equal(cloud.data.settings.toleranceMs, 70);
   assert.equal(cloud.data.settings.midiInput, undefined, 'kit settings stay on the device');
-  await devA.getByText('Account', { exact: true }).click();
+  await devA.getByTestId('account-chip').click();
   await devA.getByText('Your progress is backed up and in step across your devices.').waitFor();
   const quiet = cloud.puts.length;
   await devA.waitForTimeout(1500);
@@ -708,7 +710,6 @@ try {
   const devC = await newPage({}, noKit);
   await online(devC, lessons(9, 20));
   await devC.goto(url + '#settings');
-  await devC.getByText('Account', { exact: true }).click();
   await devC.getByRole('alert').filter({ hasText: 'Choose which to keep' }).waitFor();
   assert.equal(cloud.version, 2, 'nothing was sent while the choice is open');
   assert.equal((await saved(devC)).progress.lessons, 9);
@@ -720,7 +721,6 @@ try {
   const devD = await newPage({}, noKit);
   await online(devD, lessons(9, 20));
   await devD.goto(url + '#settings');
-  await devD.getByText('Account', { exact: true }).click();
   await devD.getByRole('button', { name: "Keep this device's progress" }).click();
   await until('this device replacing the account', () => cloud.version === 3 && cloud.data.progress.lessons === 9);
   step('when both sides changed the person chooses, and either choice is applied');

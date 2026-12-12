@@ -8,7 +8,6 @@ import { connectMidi, hits, isFirefox, keyName, type PadHit } from '../input/inp
 import { takes } from '../takes.ts';
 import { reviveState, type Settings as Values, store, useStore } from '../store.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
-import { AccountSection } from './Account.tsx';
 import { Calibration } from './Calibration.tsx';
 import { Field, Toggle } from './common.tsx';
 import { DeviceSelect } from './DeviceSelect.tsx';
@@ -379,7 +378,6 @@ export function Settings() {
       <Pads />
       <Kit />
       <Advanced />
-      <AccountSection />
       <Data />
     </div>
   );

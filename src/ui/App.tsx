@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { type Key, LANGUAGES, lang, t } from '../i18n/index.ts';
 import { store, useStore } from '../store.ts';
 import { chooseDevice, KEYBOARD, kitsInUse } from '../input/input.ts';
+import { AccountMenu } from './AccountMenu.tsx';
 import { NavIcon } from './icons.tsx';
 import { Practice } from './Practice.tsx';
 import { Settings } from './Settings.tsx';
@@ -129,6 +130,7 @@ export function App() {
             </a>
           ))}
         </div>
+        <AccountMenu />
         <a class="source" href="https://github.com/pakleni/touchdrummer" target="_blank" rel="noreferrer">{t('Source on GitHub')}</a>
       </nav>
     </div>
