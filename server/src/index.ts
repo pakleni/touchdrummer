@@ -1,25 +1,108 @@
 import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { googleKeys, type KeyFetcher, verifyGoogleToken } from './google.ts';
+import { COOKIE, hashToken, newToken, SESSION_MS } from './session.ts';
 
-export type Env = { DB: D1Database };
+export type Env = {
+  DB: D1Database;
+  /** The OAuth client id of the web app (public). Empty means sign-in is not set up. */
+  GOOGLE_CLIENT_ID: string;
+  /** Origins allowed to change anything, comma separated. */
+  ALLOWED_ORIGINS: string;
+};
 
-export const app = new Hono<{ Bindings: Env }>();
+type Deps = { keys: KeyFetcher; now: () => number };
+type App = { Bindings: Env; Variables: { userId: number } };
 
-// Answers whether the Worker is up and can reach its database. It reports nothing else.
-app.get('/api/health', async (c) => {
-  try {
-    await c.env.DB.prepare('SELECT 1').first();
-  } catch {
-    return c.json({ ok: false, db: false }, 503);
-  }
-  return c.json({ ok: true, db: true });
-});
+const cookieOptions = { path: '/api', httpOnly: true, secure: true, sameSite: 'Lax' } as const;
 
-app.notFound((c) => c.json({ error: 'not found' }, 404));
+export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
+  const app = new Hono<App>();
 
-// Never leak internals: log the cause, answer with a plain 500.
-app.onError((err, c) => {
-  console.error(err);
-  return c.json({ error: 'internal error' }, 500);
-});
+  // Answers whether the Worker is up and can reach its database. It reports nothing else.
+  app.get('/api/health', async (c) => {
+    try {
+      await c.env.DB.prepare('SELECT 1').first();
+    } catch {
+      return c.json({ ok: false, db: false }, 503);
+    }
+    return c.json({ ok: true, db: true });
+  });
 
-export default app;
+  // Anything that changes data must come from the app itself: with SameSite=Lax this stops other sites from using the cookie.
+  app.use('/api/*', async (c, next) => {
+    if (c.req.method === 'GET' || c.req.method === 'HEAD') return next();
+    const allowed = c.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim());
+    if (!allowed.includes(c.req.header('Origin') ?? '')) return c.json({ error: 'forbidden' }, 403);
+    return next();
+  });
+
+  const userOf = async (c: { env: Env; req: { raw: Request } }, token: string | undefined) => {
+    if (!token) return null;
+    const row = await c.env.DB.prepare('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
+      .bind(await hashToken(token), deps.now())
+      .first<{ user_id: number }>();
+    return row?.user_id ?? null;
+  };
+
+  app.get('/api/me', async (c) => {
+    const id = await userOf(c, getCookie(c, COOKIE));
+    if (id === null) return c.json({ signedIn: false });
+    const row = await c.env.DB.prepare('SELECT google_sub, created_at FROM users WHERE id = ?').bind(id).first<{ google_sub: string; created_at: number }>();
+    // The account id is shown to its owner in Settings, so they can quote it when asking for help without signing in.
+    return c.json({ signedIn: true, accountId: row?.google_sub ?? null, createdAt: row?.created_at ?? null });
+  });
+
+  app.post('/api/auth/google', async (c) => {
+    if (!c.env.GOOGLE_CLIENT_ID) return c.json({ error: 'sign-in is not set up' }, 503);
+    const body = await c.req.json<{ credential?: unknown }>().catch(() => null);
+    if (typeof body?.credential !== 'string') return c.json({ error: 'credential needed' }, 400);
+    const sub = await verifyGoogleToken(body.credential, c.env.GOOGLE_CLIENT_ID, deps.keys, deps.now());
+    if (!sub) return c.json({ error: 'sign-in failed' }, 401);
+
+    const now = deps.now();
+    const user = await c.env.DB.prepare(
+      'INSERT INTO users (google_sub, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT(google_sub) DO UPDATE SET updated_at = excluded.updated_at RETURNING id',
+    )
+      .bind(sub, now, now)
+      .first<{ id: number }>();
+    if (!user) throw new Error('user not saved');
+
+    // Old sign-ins of this person that have run out can go.
+    await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').bind(user.id, now).run();
+    const token = newToken();
+    await c.env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(await hashToken(token), user.id, now, now + SESSION_MS)
+      .run();
+    setCookie(c, COOKIE, token, { ...cookieOptions, maxAge: SESSION_MS / 1000 });
+    return c.json({ signedIn: true });
+  });
+
+  app.post('/api/auth/logout', async (c) => {
+    const token = getCookie(c, COOKIE);
+    if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await hashToken(token)).run();
+    deleteCookie(c, COOKIE, cookieOptions);
+    return c.json({ signedIn: false });
+  });
+
+  // Removes the person and, through the foreign key, every sign-in and everything stored for them.
+  app.delete('/api/account', async (c) => {
+    const id = await userOf(c, getCookie(c, COOKIE));
+    if (id === null) return c.json({ error: 'sign in first' }, 401);
+    await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
+    deleteCookie(c, COOKIE, cookieOptions);
+    return c.json({ deleted: true });
+  });
+
+  app.notFound((c) => c.json({ error: 'not found' }, 404));
+
+  // Never leak internals: log the cause, answer with a plain 500.
+  app.onError((err, c) => {
+    console.error(err);
+    return c.json({ error: 'internal error' }, 500);
+  });
+
+  return app;
+}
+
+export default createApp();

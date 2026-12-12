@@ -133,7 +133,9 @@ MIT. See [LICENSE](LICENSE).
 ## The API (work in progress)
 
 `server/` is a Cloudflare Worker (Hono) with a D1 database, meant to serve `touchdrummer.com/api/*` for optional
-sign-in and sync. The app works fully without it. For now it only answers `GET /api/health`.
+sign-in and sync. The app works fully without it. So far it has `GET /api/health` and Google sign-in
+(`POST /api/auth/google`, `GET /api/me`, `POST /api/auth/logout`, `DELETE /api/account`). Sign-in stays off until
+`GOOGLE_CLIENT_ID` in `server/wrangler.toml` is set to the web client id from Google Cloud Console.
 
 ```sh
 cd server

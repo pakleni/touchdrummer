@@ -5,6 +5,11 @@ compatibility_date = "2026-12-01"
 # Same domain as the app (Cloudflare Pages), so there is no CORS and the session cookie is first-party.
 routes = [{ pattern = "touchdrummer.com/api/*", zone_name = "touchdrummer.com" }]
 
+[vars]
+# The OAuth "Web application" client id from Google Cloud Console. It is public. Empty keeps sign-in off. No secret is needed: the browser hands over a signed token.
+GOOGLE_CLIENT_ID = "645369340283-9tt0vf3sm9piq38k94ddjoguh50k8chu.apps.googleusercontent.com"
+ALLOWED_ORIGINS = "https://touchdrummer.com"
+
 # Made once with `npx wrangler d1 create touchdrummer`. The binding stays DB, which is what the code reads.
 [[d1_databases]]
 binding = "DB"
