@@ -10,3 +10,9 @@ export async function record(db: D1Database, now: number, items: Counted[]): Pro
       .run();
   }
 }
+
+/** Sign-ins that have run out. They can't be used (every lookup checks the time), so this only keeps the table small. */
+export async function removeExpiredSessions(db: D1Database, now: number): Promise<number> {
+  const done = await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now).run();
+  return done.meta?.changes ?? 0;
+}

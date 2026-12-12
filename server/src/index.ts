@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { checkData, MAX_BYTES } from './data.ts';
 import { MAX_EVENT_BYTES, parseEvents } from './events.ts';
-import { record } from './record.ts';
+import { record, removeExpiredSessions } from './record.ts';
 import { googleKeys, type KeyFetcher, verifyGoogleToken } from './google.ts';
 import { COOKIE, hashToken, newToken, SESSION_MS } from './session.ts';
 
@@ -160,4 +160,12 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
   return app;
 }
 
-export default createApp();
+const app = createApp();
+
+export default {
+  fetch: app.fetch,
+  // Once a day (see wrangler.toml): clear out sign-ins that have expired.
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(removeExpiredSessions(env.DB, Date.now()).then((n) => console.log(`removed ${n} expired sessions`)));
+  },
+};

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/index.ts';
+import { removeExpiredSessions } from '../src/record.ts';
 import { claims, envWith, ORIGIN, signer, testDb } from './helpers.ts';
 
 const NOW = Date.UTC(2026, 11, 12, 12);
@@ -21,7 +22,7 @@ async function setup(over = {}) {
     assert.equal(res.status, 200);
     return (res.headers.get('set-cookie') ?? '').split(';')[0];
   };
-  return { app, call, post, signIn, sql, key, clock };
+  return { app, call, post, signIn, sql, key, clock, db };
 }
 
 test('health says ok when the database answers', async () => {
@@ -323,4 +324,18 @@ test('a failure in counting does not stop a sign-in', async () => {
   const flaky = createApp({ keys: async () => [key.jwk], now: () => NOW });
   const res = await flaky.request('/api/auth/google', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: await key.sign(claims({}, NOW)) }) }, envWith(broken as unknown as D1Database));
   assert.equal(res.status, 200);
+});
+
+test('the daily cleanup removes sessions that have expired and keeps the rest', async () => {
+  const { signIn, sql, db } = await setup();
+  await signIn('old');
+  // Someone who signed in later, whose session is still good thirty-one days after the first.
+  sql.prepare("INSERT INTO users (google_sub, created_at, updated_at) VALUES ('newer', 1, 1)").run();
+  const id = (sql.prepare("SELECT id FROM users WHERE google_sub = 'newer'").get() as { id: number }).id;
+  const later = NOW + 31 * 24 * 3600 * 1000;
+  sql.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run('hash', id, NOW, later + 1000);
+  assert.equal(await removeExpiredSessions(db, later), 1);
+  const left = sql.prepare('SELECT u.google_sub AS sub FROM sessions s JOIN users u ON u.id = s.user_id').all().map((r) => ({ ...r }));
+  assert.deepEqual(left, [{ sub: 'newer' }]);
+  assert.equal(await removeExpiredSessions(db, later), 0, 'nothing more to remove');
 });

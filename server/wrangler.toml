@@ -5,6 +5,10 @@ compatibility_date = "2026-12-01"
 # Same domain as the app (Cloudflare Pages), so there is no CORS and the session cookie is first-party.
 routes = [{ pattern = "touchdrummer.com/api/*", zone_name = "touchdrummer.com" }]
 
+# Every day at 03:17 UTC: remove expired sessions.
+[triggers]
+crons = ["17 3 * * *"]
+
 [vars]
 # The OAuth "Web application" client id from Google Cloud Console. It is public. Empty keeps sign-in off. No secret is needed: the browser hands over a signed token.
 GOOGLE_CLIENT_ID = "645369340283-9tt0vf3sm9piq38k94ddjoguh50k8chu.apps.googleusercontent.com"
