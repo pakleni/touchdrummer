@@ -80,7 +80,7 @@ export const initialState = (): State => ({
 /** Accept saved or imported data, filling in anything missing. Throws if it isn't ours. */
 export function reviveState(data: unknown): State {
   const d = data as { version?: number; settings?: Partial<Settings> & { calibrated?: boolean; lessonsToMaster?: number; preferMusical?: boolean; visualClick?: boolean }; noteMap?: NoteMap; keyMap?: KeyMap; progress?: Partial<Progress> } | null;
-  if (!d || typeof d !== 'object' || ![1, 2, 3].includes(d.version!)) throw new Error('Not a touch-drummer save file');
+  if (!d || typeof d !== 'object' || ![1, 2, 3].includes(d.version!)) throw new Error('Not a touchdrummer save file');
   const base = initialState();
   if (d.version === 1) {
     // The first version graded differently, so only the kit setup carries over.

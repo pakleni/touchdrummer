@@ -314,7 +314,7 @@ function Data() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(whole)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `touch-drummer-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `touchdrummer-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };

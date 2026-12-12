@@ -1,7 +1,10 @@
-# touch-drummer
+# touchdrummer
 
 Adaptive drum practice for MIDI e-kits, in the browser. A click at the tempo you set, a count-in bar,
 and every stroke graded against the click. Skills unlock one by one as you master them.
+
+**Live at [touchdrummer.com](https://touchdrummer.com)**, hosted on Cloudflare Pages. Nothing to install; the
+steps below are for running your own copy while you work on the code.
 
 ## Run it
 

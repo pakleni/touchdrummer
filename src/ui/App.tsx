@@ -129,7 +129,7 @@ export function App() {
             </a>
           ))}
         </div>
-        <a class="source" href="https://github.com/pakleni/touch-drummer" target="_blank" rel="noreferrer">{t('Source on GitHub')}</a>
+        <a class="source" href="https://github.com/pakleni/touchdrummer" target="_blank" rel="noreferrer">{t('Source on GitHub')}</a>
       </nav>
     </div>
   );
