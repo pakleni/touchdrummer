@@ -4,6 +4,7 @@ import { connectMidi, listenToKeyboard } from './input/input.ts';
 import { isRtl, lang } from './i18n/index.ts';
 import { store } from './store.ts';
 import { startSync } from './sync.ts';
+import { report } from './usage.ts';
 import { App } from './ui/App.tsx';
 import '@fontsource-variable/bricolage-grotesque';
 import './ui/styles.css';
@@ -30,4 +31,5 @@ void connectMidi();
 void store.ready().finally(() => {
   render(<App />, document.getElementById('app')!);
   startSync();
+  report([{ event: 'app_open', detail: lang() }]);
 });

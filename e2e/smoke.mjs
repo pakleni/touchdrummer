@@ -63,9 +63,15 @@ const recordings = async (page) => {
   );
 };
 
+/** Every anonymous count the app sent. */
+const counted = [];
 async function newPage(options = {}, init = fakeKit) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
   await context.addInitScript(init);
+  await context.route('**/api/event', (route) => {
+    counted.push(...JSON.parse(route.request().postData()).events);
+    return route.fulfill({ status: 204 });
+  });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && errors.push(m.text()));
@@ -206,6 +212,39 @@ try {
   assert.ok(raw.some((h) => h[1] === 99 && h[2] === null), 'including the one on the unassigned note');
   assert.ok(take.every((bar) => bar.source && bar.why && bar.target && bar.strokes.every((s) => s[3] !== null)), 'every stroke was recorded as played');
   step(`lesson 1 played from a kick hit: 8 bars, ${one.accuracy}% accurate`);
+  {
+    const seen = (event) => counted.filter((c) => c.event === event);
+    assert.ok(seen('app_open').some((c) => c.detail === 'en'), 'opening the app is counted, under its language');
+    const finished = seen('lesson_finished');
+    assert.equal(finished.length >= 1, true, 'a finished lesson is counted');
+    assert.equal(finished[0].detail, 'kit');
+    assert.ok(finished[0].value > 0 && Number.isInteger(finished[0].value), 'with the seconds it took');
+    assert.match(seen('lesson_accuracy')[0].detail, /^(0-49|50-69|70-89|90-100)$/);
+    assert.match(seen('lesson_tempo')[0].detail, /^(<70|70-99|100-129|130\+)$/);
+    for (const c of counted) assert.deepEqual(Object.keys(c).filter((k) => !['event', 'detail', 'value'].includes(k)), [], 'nothing but a name, a detail and a number is sent');
+  }
+  step('opening the app and finishing a lesson are counted anonymously');
+
+  // A browser that says Do Not Track is not counted at all.
+  {
+    const before = counted.length;
+    const dnt = await newPage({}, noKit);
+    await dnt.addInitScript(() => Object.defineProperty(navigator, 'doNotTrack', { value: '1' }));
+    await dnt.goto(url + '#practice');
+    await dnt.getByRole('button', { name: 'Start' }).waitFor();
+    await dnt.waitForTimeout(500);
+    assert.equal(counted.length, before, 'Do Not Track sends nothing');
+    const gpc = await newPage({}, noKit);
+    await gpc.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', { value: true }));
+    await gpc.goto(url + '#practice');
+    await gpc.getByRole('button', { name: 'Start' }).waitFor();
+    await gpc.waitForTimeout(500);
+    assert.equal(counted.length, before, 'Global Privacy Control sends nothing');
+    await dnt.context().close();
+    await gpc.context().close();
+  }
+  step('Do Not Track and Global Privacy Control are respected');
+
 
   // The recordings go into an export, and come back from an import.
   await page.goto(url + '#settings');
@@ -571,6 +610,8 @@ try {
   await acct.route('**/api/**', (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
+    // The anonymous count is not an account request.
+    if (path === '/api/event') return route.fulfill({ status: 204 });
     calls.push(`${req.method()} ${path}`);
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (path === '/api/me') return json(signedIn ? { signedIn: true, accountId: '10203', createdAt: 1 } : { signedIn: false });
@@ -595,7 +636,7 @@ try {
   await acct.goto(url + '#practice');
   await acct.getByTestId('account-chip').waitFor();
   await acct.waitForTimeout(500);
-  assert.equal(calls.length, 0, 'a device that never signed in makes no request to the server');
+  assert.equal(calls.length, 0, 'a device that never signed in makes no account or sync request');
   assert.equal(googleLoads, 0, 'and does not load Google until the menu is opened');
   await acct.getByTestId('account-chip').click();
   await acct.locator('#google-stub').waitFor();
@@ -646,6 +687,7 @@ try {
       const req = route.request();
       const path = new URL(req.url()).pathname;
       const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (path === '/api/event') return route.fulfill({ status: 204 });
       if (path === '/api/me') return json({ signedIn: true, accountId: '10203', createdAt: 1 });
       if (path === '/api/data' && req.method() === 'GET') return json({ version: cloud.version, updatedAt: 1, data: cloud.data });
       if (path === '/api/data' && req.method() === 'PUT') {

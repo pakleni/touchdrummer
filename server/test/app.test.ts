@@ -246,3 +246,81 @@ test('a write from another site is refused', async () => {
   const res = await call('/api/data', { method: 'PUT', headers: { Origin: 'https://evil.example', Cookie: cookie }, body: JSON.stringify({ baseVersion: 0, data: mine() }) });
   assert.equal(res.status, 403);
 });
+
+const counts = (sql: { prepare: (q: string) => { all: () => unknown[] } }) =>
+  (sql.prepare('SELECT day, event, detail, count, total FROM daily_counts ORDER BY day, event, detail').all() as Record<string, unknown>[]).map((r) => ({ ...r }));
+
+test('the app can report what is allowed, and the totals add up per day', async () => {
+  const { post, sql, clock } = await setup();
+  const one = await post('/api/event', { events: [{ event: 'app_open', detail: 'de' }, { event: 'lesson_finished', detail: 'kit', value: 95 }, { event: 'lesson_accuracy', detail: '90-100' }] });
+  assert.equal(one.status, 204);
+  await post('/api/event', { events: [{ event: 'lesson_finished', detail: 'kit', value: 30 }, { event: 'skill_mastered', detail: 'hat8' }] });
+  clock.now = NOW + 24 * 3600 * 1000;
+  await post('/api/event', { events: [{ event: 'app_open', detail: 'de' }] });
+  assert.deepEqual(counts(sql), [
+    { day: '2026-12-12', event: 'app_open', detail: 'de', count: 1, total: 0 },
+    { day: '2026-12-12', event: 'lesson_accuracy', detail: '90-100', count: 1, total: 0 },
+    { day: '2026-12-12', event: 'lesson_finished', detail: 'kit', count: 2, total: 125 },
+    { day: '2026-12-12', event: 'skill_mastered', detail: 'hat8', count: 1, total: 0 },
+    { day: '2026-12-13', event: 'app_open', detail: 'de', count: 1, total: 0 },
+  ]);
+});
+
+test('nothing can be counted that is not on the list, and a refused request counts nothing at all', async () => {
+  const { post, sql, call } = await setup();
+  const bad: unknown[] = [
+    {},
+    { events: [] },
+    { events: 'x' },
+    { events: [{ event: 'made_up' }] },
+    { events: [{ event: 'app_open', detail: 'klingon' }] },
+    { events: [{ event: 'app_open', detail: 'en' }, { event: 'app_open', detail: 'who-is-this-person' }] },
+    { events: [{ event: 'lesson_finished', detail: 'kit', value: 99999 }] },
+    { events: [{ event: 'lesson_finished', detail: 'kit', value: -1 }] },
+    { events: [{ event: 'lesson_finished', detail: 'kit', value: 1.5 }] },
+    { events: [{ event: 'app_open', detail: 'en', value: 5 }] },
+    { events: [{ event: 'sign_in', detail: 'new' }] },
+    { events: [{ event: 'account_deleted', detail: '' }] },
+    { events: Array.from({ length: 9 }, () => ({ event: 'app_open', detail: 'en' })) },
+  ];
+  for (const body of bad) assert.equal((await post('/api/event', body)).status, 400, JSON.stringify(body).slice(0, 80));
+  assert.equal((await post('/api/event', { events: [{ event: 'app_open', detail: 'en', pad: 'x'.repeat(3000) }] })).status, 413);
+  assert.equal((await call('/api/event', { method: 'POST', headers: { Origin: ORIGIN }, body: '{nope' })).status, 400);
+  assert.deepEqual(counts(sql), []);
+});
+
+test('counting is not an account feature: it needs no sign-in, but still only from the app itself', async () => {
+  const { call } = await setup();
+  const res = await call('/api/event', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: JSON.stringify({ events: [{ event: 'app_open', detail: 'en' }] }) });
+  assert.equal(res.status, 403);
+});
+
+test('the server counts sign-ins as new or returning, and deleted accounts', async () => {
+  const { signIn, call, sql, clock } = await setup();
+  const cookie = await signIn('person');
+  clock.now += 1000;
+  await signIn('person');
+  await signIn('another');
+  await call('/api/account', { method: 'DELETE', headers: { Origin: ORIGIN, Cookie: cookie } });
+  assert.deepEqual(counts(sql).map((r) => [r.event, r.detail, r.count]), [['account_deleted', '', 1], ['sign_in', 'new', 2], ['sign_in', 'returning', 1]]);
+});
+
+test('the totals table holds nothing about who', () => {
+  const { sql } = testDb();
+  const columns = (sql.prepare('PRAGMA table_info(daily_counts)').all() as { name: string }[]).map((c) => c.name);
+  assert.deepEqual(columns, ['day', 'event', 'detail', 'count', 'total']);
+});
+
+test('a failure in counting does not stop a sign-in', async () => {
+  const { db } = testDb();
+  const broken = new Proxy(db, {
+    get: (target, key) =>
+      key === 'prepare'
+        ? (q: string) => (q.includes('daily_counts') ? { bind: () => ({ run: async () => { throw new Error('counting is down'); } }) } : (target as unknown as Record<string, (q: string) => unknown>).prepare(q))
+        : (target as unknown as Record<string, unknown>)[key as string],
+  });
+  const key = await signer();
+  const flaky = createApp({ keys: async () => [key.jwk], now: () => NOW });
+  const res = await flaky.request('/api/auth/google', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: await key.sign(claims({}, NOW)) }) }, envWith(broken as unknown as D1Database));
+  assert.equal(res.status, 200);
+});

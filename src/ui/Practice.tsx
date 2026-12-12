@@ -5,9 +5,11 @@ import { planLesson } from '../core/generator.ts';
 import { INSTRUMENT_NAMES } from '../core/music.ts';
 import { applyLesson, elementStates, elementWeights, focusOf, keepOpened, type LessonRecord, MAX_BPM, MIN_BARS, openElements, streak, toleranceAt } from '../core/progress.ts';
 import { randomSeed } from '../core/rng.ts';
+import { accuracyBand, tempoBand } from '../core/usage.ts';
 import { rich, t, tx } from '../i18n/index.ts';
 import { hits as padHits, keyboardActive, keyFor, kitsInUse } from '../input/input.ts';
 import { takes } from '../takes.ts';
+import { report } from '../usage.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
 import { Calibration } from './Calibration.tsx';
 import { Metrics } from './Metrics.tsx';
@@ -107,10 +109,19 @@ export function Practice() {
     }
     const after = elementStates(store.get().progress, bpm, tol);
     const was = new Map(before.map((s) => [s.id, s.state]));
+    const mastered = after.filter((s) => s.state === 'mastered' && was.get(s.id) !== 'mastered').map((s) => s.id);
+    if (summary.hits > 0) {
+      report([
+        { event: 'lesson_finished', detail: context.input ?? 'kit', value: Math.min(3600, Math.round(summary.seconds)) },
+        { event: 'lesson_accuracy', detail: accuracyBand(summary.accuracy) },
+        { event: 'lesson_tempo', detail: tempoBand(bpm) },
+        ...mastered.slice(0, 5).map((id) => ({ event: 'skill_mastered', detail: id })),
+      ]);
+    }
     setResult({
       summary,
       unlocked: after.filter((s) => s.state !== 'locked' && was.get(s.id) === 'locked').map((s) => s.id),
-      mastered: after.filter((s) => s.state === 'mastered' && was.get(s.id) !== 'mastered').map((s) => s.id),
+      mastered,
       allMastered: summary.hits > 0 && after.every((s) => s.state === 'mastered'),
       streak: summary.hits > 0 ? streak(store.get().progress) : 0,
     });

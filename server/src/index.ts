@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { checkData, MAX_BYTES } from './data.ts';
+import { MAX_EVENT_BYTES, parseEvents } from './events.ts';
+import { record } from './record.ts';
 import { googleKeys, type KeyFetcher, verifyGoogleToken } from './google.ts';
 import { COOKIE, hashToken, newToken, SESSION_MS } from './session.ts';
 
@@ -19,6 +21,8 @@ const cookieOptions = { path: '/api', httpOnly: true, secure: true, sameSite: 'L
 
 export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
   const app = new Hono<App>();
+  /** The server's own counts. A failure here must never get in the way of what is being counted. */
+  const count = (db: D1Database, event: string, detail: string) => record(db, deps.now(), [{ event, detail, value: 0 }]).catch((e) => console.error(e));
 
   // Answers whether the Worker is up and can reach its database. It reports nothing else.
   app.get('/api/health', async (c) => {
@@ -87,6 +91,21 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
     return c.json({ error: 'behind', version: now?.version ?? null }, 409);
   });
 
+  // Anonymous totals from the app: no sign-in, no identifier, nothing stored but a count under a fixed name.
+  app.post('/api/event', async (c) => {
+    const text = await c.req.text();
+    if (text.length > MAX_EVENT_BYTES) return c.json({ error: 'too big' }, 413);
+    let items;
+    try {
+      items = parseEvents(JSON.parse(text));
+    } catch {
+      items = null;
+    }
+    if (!items) return c.json({ error: 'not counted' }, 400);
+    await record(c.env.DB, deps.now(), items);
+    return c.body(null, 204);
+  });
+
   app.post('/api/auth/google', async (c) => {
     if (!c.env.GOOGLE_CLIENT_ID) return c.json({ error: 'sign-in is not set up' }, 503);
     const body = await c.req.json<{ credential?: unknown }>().catch(() => null);
@@ -96,11 +115,12 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
 
     const now = deps.now();
     const user = await c.env.DB.prepare(
-      'INSERT INTO users (google_sub, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT(google_sub) DO UPDATE SET updated_at = excluded.updated_at RETURNING id',
+      'INSERT INTO users (google_sub, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT(google_sub) DO UPDATE SET updated_at = excluded.updated_at RETURNING id, created_at',
     )
       .bind(sub, now, now)
-      .first<{ id: number }>();
+      .first<{ id: number; created_at: number }>();
     if (!user) throw new Error('user not saved');
+    await count(c.env.DB, 'sign_in', user.created_at === now ? 'new' : 'returning');
 
     // Old sign-ins of this person that have run out can go.
     await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?').bind(user.id, now).run();
@@ -124,6 +144,7 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
     const id = await userOf(c, getCookie(c, COOKIE));
     if (id === null) return c.json({ error: 'sign in first' }, 401);
     await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
+    await count(c.env.DB, 'account_deleted', '');
     deleteCookie(c, COOKIE, cookieOptions);
     return c.json({ deleted: true });
   });

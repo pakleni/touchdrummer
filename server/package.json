@@ -11,6 +11,7 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
+    "stats": "wrangler d1 execute touchdrummer --remote --file=stats.sql",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
