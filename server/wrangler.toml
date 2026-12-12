@@ -5,9 +5,9 @@ compatibility_date = "2026-12-01"
 # Same domain as the app (Cloudflare Pages), so there is no CORS and the session cookie is first-party.
 routes = [{ pattern = "touchdrummer.com/api/*", zone_name = "touchdrummer.com" }]
 
-# Create it once with `npx wrangler d1 create touchdrummer`, then paste the printed id here.
+# Made once with `npx wrangler d1 create touchdrummer`. The binding stays DB, which is what the code reads.
 [[d1_databases]]
 binding = "DB"
 database_name = "touchdrummer"
-database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+database_id = "61f90583-a38a-49a7-b3cb-f1ceb8340817"
 migrations_dir = "migrations"

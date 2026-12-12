@@ -143,4 +143,4 @@ npm run dev                                             # http://localhost:8787/
 npm test
 ```
 
-To deploy, create the database with `npx wrangler d1 create touchdrummer` and put its id in `server/wrangler.toml`.
+To deploy, apply the migration to the remote database with `npx wrangler d1 migrations apply touchdrummer --remote`, then `npm run deploy`.
