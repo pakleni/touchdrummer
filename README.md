@@ -129,3 +129,18 @@ runner (click, clock and per-bar grading), `src/input` MIDI and keyboard, `src/u
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## The API (work in progress)
+
+`server/` is a Cloudflare Worker (Hono) with a D1 database, meant to serve `touchdrummer.com/api/*` for optional
+sign-in and sync. The app works fully without it. For now it only answers `GET /api/health`.
+
+```sh
+cd server
+npm install
+npx wrangler d1 migrations apply touchdrummer --local   # once
+npm run dev                                             # http://localhost:8787/api/health
+npm test
+```
+
+To deploy, create the database with `npx wrangler d1 create touchdrummer` and put its id in `server/wrangler.toml`.

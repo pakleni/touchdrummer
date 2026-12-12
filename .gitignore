@@ -4,3 +4,4 @@ e2e/shots
 .DS_Store
 .agents/skills/
 .claude/skills/
+.wrangler

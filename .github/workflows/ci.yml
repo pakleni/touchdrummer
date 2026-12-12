@@ -19,3 +19,10 @@ jobs:
       - run: npm test
       # Type-checks, then builds.
       - run: npm run build
+      # The API Worker in server/ has its own dependencies.
+      - run: npm ci
+        working-directory: server
+      - run: npm run typecheck
+        working-directory: server
+      - run: npm test
+        working-directory: server

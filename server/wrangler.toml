@@ -1,0 +1,13 @@
+name = "touchdrummer-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Same domain as the app (Cloudflare Pages), so there is no CORS and the session cookie is first-party.
+routes = [{ pattern = "touchdrummer.com/api/*", zone_name = "touchdrummer.com" }]
+
+# Create it once with `npx wrangler d1 create touchdrummer`, then paste the printed id here.
+[[d1_databases]]
+binding = "DB"
+database_name = "touchdrummer"
+database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+migrations_dir = "migrations"
