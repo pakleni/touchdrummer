@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { checkData, MAX_BYTES } from './data.ts';
 import { googleKeys, type KeyFetcher, verifyGoogleToken } from './google.ts';
 import { COOKIE, hashToken, newToken, SESSION_MS } from './session.ts';
 
@@ -51,6 +52,39 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
     const row = await c.env.DB.prepare('SELECT google_sub, created_at FROM users WHERE id = ?').bind(id).first<{ google_sub: string; created_at: number }>();
     // The account id is shown to its owner in Settings, so they can quote it when asking for help without signing in.
     return c.json({ signedIn: true, accountId: row?.google_sub ?? null, createdAt: row?.created_at ?? null });
+  });
+
+  // The person's synced data: one document and a version, so a device that is behind can't overwrite a newer one.
+  app.get('/api/data', async (c) => {
+    const id = await userOf(c, getCookie(c, COOKIE));
+    if (id === null) return c.json({ error: 'sign in first' }, 401);
+    const row = await c.env.DB.prepare('SELECT data, version, updated_at FROM users WHERE id = ?').bind(id).first<{ data: string | null; version: number; updated_at: number }>();
+    if (!row) return c.json({ error: 'sign in first' }, 401);
+    return c.json({ version: row.version, updatedAt: row.updated_at, data: row.data === null ? null : JSON.parse(row.data) });
+  });
+
+  app.put('/api/data', async (c) => {
+    const id = await userOf(c, getCookie(c, COOKIE));
+    if (id === null) return c.json({ error: 'sign in first' }, 401);
+    const text = await c.req.text();
+    if (text.length > MAX_BYTES) return c.json({ error: 'too big' }, 413);
+    let body: { baseVersion?: unknown; data?: unknown };
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return c.json({ error: 'not json' }, 400);
+    }
+    const checked = checkData(body.data);
+    if (!Number.isInteger(body.baseVersion) || (body.baseVersion as number) < 0 || !checked) return c.json({ error: 'not usable data' }, 400);
+    const json = JSON.stringify(checked);
+    if (json.length > MAX_BYTES) return c.json({ error: 'too big' }, 413);
+    // One statement, so two devices writing at once can't both win.
+    const done = await c.env.DB.prepare('UPDATE users SET data = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ? RETURNING version')
+      .bind(json, deps.now(), id, body.baseVersion)
+      .first<{ version: number }>();
+    if (done) return c.json({ version: done.version });
+    const now = await c.env.DB.prepare('SELECT version FROM users WHERE id = ?').bind(id).first<{ version: number }>();
+    return c.json({ error: 'behind', version: now?.version ?? null }, 409);
   });
 
   app.post('/api/auth/google', async (c) => {

@@ -155,3 +155,94 @@ test('deleting the account removes the person and every session, and nobody else
   assert.equal(((await (await call('/api/me', { headers: { Cookie: theirs } })).json()) as { signedIn: boolean }).signedIn, true);
   assert.equal((await call('/api/account', { method: 'DELETE', headers: { Origin: ORIGIN } })).status, 401);
 });
+
+const lesson = (at: number) => ({ at, bpm: 80, bars: 8, failed: 0, accuracy: 1, seconds: 30, elements: {}, take: [{ strokes: [] }], raw: [[1, 36, 'kick', 90]] });
+const mine = (over: Record<string, unknown> = {}) => ({
+  settings: { lessonBars: 12, toleranceMs: 60, midiInput: 'my-kit', latencyMs: 40, theme: 'dark', language: 'de' },
+  progress: { tempo: 90, history: [lesson(1), lesson(2)], lessons: 2 },
+  ...over,
+});
+
+test('data needs a sign-in, and a new account has none', async () => {
+  const { call, put, signIn } = await dataSetup();
+  assert.equal((await call('/api/data')).status, 401);
+  assert.equal((await put('/api/data', { baseVersion: 0, data: mine() })).status, 401);
+  const cookie = await signIn();
+  const res = await call('/api/data', { headers: { Cookie: cookie } });
+  assert.deepEqual(await res.json(), { version: 0, updatedAt: NOW, data: null });
+});
+
+async function dataSetup() {
+  const s = await setup();
+  const put = (path: string, body: unknown, cookie?: string) =>
+    s.call(path, { method: 'PUT', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body) });
+  return { ...s, put };
+}
+
+test('saving data bumps the version, keeps only what syncs and leaves the recordings on the device', async () => {
+  const { call, put, signIn } = await dataSetup();
+  const cookie = await signIn();
+  const res = await put('/api/data', { baseVersion: 0, data: mine() }, cookie);
+  assert.deepEqual(await res.json(), { version: 1 });
+  const got = (await (await call('/api/data', { headers: { Cookie: cookie } })).json()) as { version: number; data: { settings: Record<string, unknown>; progress: { tempo: number; history: Record<string, unknown>[] } } };
+  assert.equal(got.version, 1);
+  assert.deepEqual(got.data.settings, { lessonBars: 12, toleranceMs: 60, theme: 'dark', language: 'de' }, 'kit settings stay on the device');
+  assert.equal(got.data.progress.tempo, 90);
+  assert.equal(got.data.progress.history.length, 2);
+  for (const l of got.data.progress.history) {
+    assert.equal(l.take, undefined);
+    assert.equal(l.raw, undefined);
+  }
+});
+
+test('a device that is behind is refused and told the current version', async () => {
+  const { put, signIn, call } = await dataSetup();
+  const cookie = await signIn();
+  assert.equal((await put('/api/data', { baseVersion: 0, data: mine() }, cookie)).status, 200);
+  const stale = await put('/api/data', { baseVersion: 0, data: mine({ progress: { tempo: 50 } }) }, cookie);
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { error: 'behind', version: 1 });
+  const ahead = await put('/api/data', { baseVersion: 5, data: mine() }, cookie);
+  assert.equal(ahead.status, 409, 'a version the server never gave out is refused too');
+  const kept = (await (await call('/api/data', { headers: { Cookie: cookie } })).json()) as { data: { progress: { tempo: number } } };
+  assert.equal(kept.data.progress.tempo, 90, 'the refused write changed nothing');
+  assert.equal((await put('/api/data', { baseVersion: 1, data: mine() }, cookie)).status, 200);
+});
+
+test('data that is not usable is refused', async () => {
+  const { put, signIn, call } = await dataSetup();
+  const cookie = await signIn();
+  for (const body of [{}, { baseVersion: 0 }, { baseVersion: '0', data: mine() }, { baseVersion: -1, data: mine() }, { baseVersion: 0.5, data: mine() }, { baseVersion: 0, data: 'x' }, { baseVersion: 0, data: { settings: {}, progress: [] } }, { baseVersion: 0, data: { settings: [], progress: {} } }]) {
+    assert.equal((await put('/api/data', body, cookie)).status, 400, JSON.stringify(body).slice(0, 60));
+  }
+  const notJson = await call('/api/data', { method: 'PUT', headers: { Origin: ORIGIN, Cookie: cookie }, body: '{nope' });
+  assert.equal(notJson.status, 400);
+  const bad = await put('/api/data', { baseVersion: 0, data: mine({ settings: { lessonBars: 99, theme: 'neon', toleranceMs: 'x' } }) }, cookie);
+  assert.equal(bad.status, 200, 'values that do not fit are dropped, not stored');
+  const got = (await (await call('/api/data', { headers: { Cookie: cookie } })).json()) as { data: { settings: Record<string, unknown> } };
+  assert.deepEqual(got.data.settings, {});
+});
+
+test('a very large save is refused', async () => {
+  const { put, signIn } = await dataSetup();
+  const cookie = await signIn();
+  const huge = mine({ progress: { tempo: 80, history: Array.from({ length: 9000 }, (_, i) => lesson(i)) } });
+  assert.equal((await put('/api/data', { baseVersion: 0, data: huge }, cookie)).status, 413);
+});
+
+test('each person has their own data', async () => {
+  const { put, signIn, call } = await dataSetup();
+  const a = await signIn('a');
+  const b = await signIn('b');
+  await put('/api/data', { baseVersion: 0, data: mine() }, a);
+  const theirs = (await (await call('/api/data', { headers: { Cookie: b } })).json()) as { version: number; data: unknown };
+  assert.deepEqual([theirs.version, theirs.data], [0, null]);
+  assert.equal((await put('/api/data', { baseVersion: 0, data: mine() }, b)).status, 200, 'their version counts from zero too');
+});
+
+test('a write from another site is refused', async () => {
+  const { call, signIn } = await dataSetup();
+  const cookie = await signIn();
+  const res = await call('/api/data', { method: 'PUT', headers: { Origin: 'https://evil.example', Cookie: cookie }, body: JSON.stringify({ baseVersion: 0, data: mine() }) });
+  assert.equal(res.status, 403);
+});
