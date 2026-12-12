@@ -564,6 +564,169 @@ try {
   errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Could not save progress.')));
   step('without IndexedDB the recordings stay in the save, and running out of space is announced');
 
+  // ---- Optional sign-in -----------------------------------------------------------------------
+  const acct = await newPage({}, noKit);
+  const calls = [];
+  let signedIn = false;
+  await acct.route('**/api/**', (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    calls.push(`${req.method()} ${path}`);
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path === '/api/me') return json(signedIn ? { signedIn: true, accountId: '10203', createdAt: 1 } : { signedIn: false });
+    if (path === '/api/auth/google') return ((signedIn = true), json({ signedIn: true }));
+    if (path === '/api/auth/logout') return ((signedIn = false), json({ signedIn: false }));
+    if (path === '/api/account') return ((signedIn = false), json({ deleted: true }));
+    if (path === '/api/data') return json(req.method() === 'GET' ? { version: 0, updatedAt: 1, data: null } : { version: 1 });
+    return json({ error: 'not found' }, 404);
+  });
+  // Google's script stands in for itself: a button that hands over a token.
+  let googleLoads = 0;
+  await acct.route('https://accounts.google.com/gsi/client', (route) => {
+    googleLoads++;
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.google = { accounts: { id: {
+        initialize(o) { window.__credential = o.callback; },
+        renderButton(el) { el.innerHTML = '<button type="button" id="google-stub">Sign in with Google</button>'; el.firstChild.onclick = () => window.__credential({ credential: 'token' }); },
+      } } };`,
+    });
+  });
+  await acct.goto(url + '#settings');
+  await acct.getByRole('heading', { name: 'Settings' }).waitFor();
+  await acct.waitForTimeout(500);
+  assert.equal(calls.length, 0, 'a device that never signed in makes no request to the server');
+  assert.equal(googleLoads, 0, 'and does not load Google until the section is opened');
+  await acct.getByText('Account', { exact: true }).click();
+  await acct.locator('#google-stub').waitFor();
+  assert.equal(googleLoads, 1);
+  assert.deepEqual(calls, [], 'opening the section while signed out asks the server nothing');
+  await acct.locator('#google-stub').click();
+  await acct.getByText('Signed in with Google.').waitFor();
+  await acct.getByText('Account ID: 10203').waitFor();
+  assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), '1');
+  await acct.screenshot({ path: SHOTS + '15-account.png' });
+  // The next visit asks the server who is signed in.
+  await acct.reload();
+  await acct.getByText('Account', { exact: true }).click();
+  await acct.getByText('Account ID: 10203').waitFor();
+  await acct.getByRole('button', { name: 'Sign out' }).click();
+  await acct.getByText('Signed out.').waitFor();
+  assert.equal(signedIn, false);
+  await acct.locator('#google-stub').waitFor();
+  await acct.locator('#google-stub').click();
+  await persist(acct);
+  await saved(acct);
+  await acct.getByRole('button', { name: 'Delete account' }).click();
+  await acct.getByText('Account deleted.').waitFor();
+  assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), null);
+  assert.ok((await saved(acct)).progress, 'the data in the browser is kept');
+  step('sign-in is optional: nothing is asked of the server or Google until it is used, and sign out and delete work');
+
+  // Offline, or on a dev server with no API: the section says so.
+  const away = await newPage({}, noKit);
+  await away.addInitScript(() => localStorage.setItem('touchdrummer-account', '1'));
+  await away.route('**/api/me', (route) => route.abort());
+  await away.goto(url + '#settings');
+  await away.getByText('Account', { exact: true }).click();
+  await away.getByText('Sign-in is not available right now.').waitFor();
+  step('with the server out of reach the account section says sign-in is not available');
+
+  // ---- Sync between devices -------------------------------------------------------------------
+  // One pretend server shared by several pages.
+  const cloud = { version: 0, data: null, puts: [] };
+  const online = async (page, init) => {
+    await page.addInitScript((seed) => {
+      localStorage.setItem('touchdrummer-account', '1');
+      if (seed) localStorage.setItem('touch-drummer', JSON.stringify(seed));
+    }, init);
+    await page.route('**/api/**', (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (path === '/api/me') return json({ signedIn: true, accountId: '10203', createdAt: 1 });
+      if (path === '/api/data' && req.method() === 'GET') return json({ version: cloud.version, updatedAt: 1, data: cloud.data });
+      if (path === '/api/data' && req.method() === 'PUT') {
+        const body = JSON.parse(req.postData());
+        cloud.puts.push(body);
+        if (body.baseVersion !== cloud.version) return json({ error: 'behind', version: cloud.version }, 409);
+        cloud.data = body.data;
+        return json({ version: ++cloud.version });
+      }
+      return json({ error: 'not found' }, 404);
+    });
+  };
+  const until = async (what, fn) => {
+    for (let i = 0; i < 100; i++) {
+      if (await fn()) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.fail(`timed out waiting for ${what}`);
+  };
+  const lessons = (n, at) => ({
+    version: 3,
+    settings: { toleranceMs: 70 },
+    progress: { tempo: 90, lessons: n, days: { '2026-12-12': 60 }, history: [{ at, bpm: 80, bars: 8, failed: 0, accuracy: 1, seconds: 30, elements: {}, take: [{ source: 'x', strokes: [] }] }] },
+  });
+
+  // A device with progress signs in to an empty account: it is saved there, without recordings.
+  const devA = await newPage({}, noKit);
+  await online(devA, lessons(3, 5));
+  await devA.goto(url + '#settings');
+  await until('the first save', () => cloud.version === 1);
+  assert.equal(cloud.puts[0].baseVersion, 0);
+  assert.equal(cloud.data.progress.lessons, 3);
+  assert.equal(cloud.data.progress.history[0].take, undefined, 'recordings stay on the device');
+  assert.equal(cloud.data.settings.toleranceMs, 70);
+  assert.equal(cloud.data.settings.midiInput, undefined, 'kit settings stay on the device');
+  await devA.getByText('Account', { exact: true }).click();
+  await devA.getByText('Your progress is backed up and in step across your devices.').waitFor();
+  const quiet = cloud.puts.length;
+  await devA.waitForTimeout(1500);
+  assert.equal(cloud.puts.length, quiet, 'nothing changed, so nothing more is sent');
+
+  // A new device with nothing yet takes it without asking.
+  const devB = await newPage({}, noKit);
+  await online(devB, null);
+  await devB.goto(url + '#settings');
+  await until('the pull', async () => (await saved(devB))?.progress?.lessons === 3);
+  assert.equal((await saved(devB)).settings.toleranceMs, 70);
+
+  // The second device practises; the first picks it up on its next visit, since it changed nothing.
+  await devB.evaluate(() => {
+    const save = JSON.parse(localStorage.getItem('touch-drummer'));
+    save.progress.lessons = 4;
+    localStorage.setItem('touch-drummer', JSON.stringify(save));
+  });
+  await devB.reload();
+  await until('the second device pushing', () => cloud.version === 2);
+  await devA.reload();
+  await until('the first device pulling', async () => (await saved(devA)).progress.lessons === 4);
+  step('progress is saved to the account without recordings, and a device that changed nothing takes newer progress');
+
+  // Two devices that both moved on: the person chooses, and nothing is replaced until they do.
+  const devC = await newPage({}, noKit);
+  await online(devC, lessons(9, 20));
+  await devC.goto(url + '#settings');
+  await devC.getByText('Account', { exact: true }).click();
+  await devC.getByRole('alert').filter({ hasText: 'Choose which to keep' }).waitFor();
+  assert.equal(cloud.version, 2, 'nothing was sent while the choice is open');
+  assert.equal((await saved(devC)).progress.lessons, 9);
+  await devC.screenshot({ path: SHOTS + '16-account-conflict.png' });
+  await devC.getByRole('button', { name: "Keep the account's progress" }).click();
+  await until('the account progress arriving', async () => (await saved(devC)).progress.lessons === 4);
+  assert.equal(cloud.version, 2);
+
+  const devD = await newPage({}, noKit);
+  await online(devD, lessons(9, 20));
+  await devD.goto(url + '#settings');
+  await devD.getByText('Account', { exact: true }).click();
+  await devD.getByRole('button', { name: "Keep this device's progress" }).click();
+  await until('this device replacing the account', () => cloud.version === 3 && cloud.data.progress.lessons === 9);
+  step('when both sides changed the person chooses, and either choice is applied');
+
+  // The page whose server was out of reach had its requests refused on purpose, and the browser logs that, maybe late.
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.includes('net::ERR_FAILED')));
   assert.deepEqual(errors, [], 'browser console was not clean');
   step('no console errors');
 } catch (error) {

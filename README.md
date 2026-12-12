@@ -130,12 +130,15 @@ runner (click, clock and per-bar grading), `src/input` MIDI and keyboard, `src/u
 
 MIT. See [LICENSE](LICENSE).
 
-## The API (work in progress)
+## The API
 
-`server/` is a Cloudflare Worker (Hono) with a D1 database, meant to serve `touchdrummer.com/api/*` for optional
-sign-in and sync. The app works fully without it. So far it has `GET /api/health` and Google sign-in
-(`POST /api/auth/google`, `GET /api/me`, `POST /api/auth/logout`, `DELETE /api/account`). Sign-in stays off until
-`GOOGLE_CLIENT_ID` in `server/wrangler.toml` is set to the web client id from Google Cloud Console.
+`server/` is a Cloudflare Worker (Hono) with a D1 database, serving `touchdrummer.com/api/*` for optional Google
+sign-in and sync. The app works fully without it, and a device that never signs in never contacts it.
+
+- `GET /api/health`
+- Sign-in: `POST /api/auth/google`, `GET /api/me`, `POST /api/auth/logout`, `DELETE /api/account`
+- Sync: `GET /api/data` and `PUT /api/data`, one JSON document per person with a version, so a device that is
+  behind is refused (409) instead of overwriting a newer save. Stroke recordings and kit settings are never sent.
 
 ```sh
 cd server
@@ -145,4 +148,5 @@ npm run dev                                             # http://localhost:8787/
 npm test
 ```
 
-To deploy, apply the migration to the remote database with `npx wrangler d1 migrations apply touchdrummer --remote`, then `npm run deploy`.
+Deploying: `npx wrangler d1 migrations apply touchdrummer --remote`, then `npm run deploy`. The Google client id
+(public) is `GOOGLE_CLIENT_ID` in `server/wrangler.toml` and in `src/account.ts`.

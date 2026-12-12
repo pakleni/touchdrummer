@@ -8,6 +8,7 @@ import { connectMidi, hits, isFirefox, keyName, type PadHit } from '../input/inp
 import { takes } from '../takes.ts';
 import { reviveState, type Settings as Values, store, useStore } from '../store.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
+import { AccountSection } from './Account.tsx';
 import { Calibration } from './Calibration.tsx';
 import { Field, Toggle } from './common.tsx';
 import { DeviceSelect } from './DeviceSelect.tsx';
@@ -321,7 +322,7 @@ function Data() {
   return (
     <details class="more">
       <summary>{t('Your data')}</summary>
-      <p class="muted small">{t('Everything is stored in this browser only. Export a copy to back it up or move it to another computer.')}</p>
+      <p class="muted small">{t('Everything is stored in this browser unless you sign in. Export a copy to back it up or move it to another computer.')}</p>
       <div class="row">
         <button type="button" onClick={download}>{t('Export')}</button>
         <label class="button">
@@ -378,6 +379,7 @@ export function Settings() {
       <Pads />
       <Kit />
       <Advanced />
+      <AccountSection />
       <Data />
     </div>
   );

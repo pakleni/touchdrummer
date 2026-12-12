@@ -3,6 +3,7 @@ import { audio } from './audio/engine.ts';
 import { connectMidi, listenToKeyboard } from './input/input.ts';
 import { isRtl, lang } from './i18n/index.ts';
 import { store } from './store.ts';
+import { startSync } from './sync.ts';
 import { App } from './ui/App.tsx';
 import '@fontsource-variable/bricolage-grotesque';
 import './ui/styles.css';
@@ -26,4 +27,7 @@ for (const type of ['pointerdown', 'keydown'] as const) {
 }
 void connectMidi();
 // The stroke recordings are opened first, so that the first lesson knows where to put its own.
-void store.ready().finally(() => render(<App />, document.getElementById('app')!));
+void store.ready().finally(() => {
+  render(<App />, document.getElementById('app')!);
+  startSync();
+});
