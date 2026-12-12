@@ -247,7 +247,7 @@ export const sr: Dict = {
   'No lessons yet': 'Još nema lekcija',
   'Lessons: {n}, last on {date}': 'Lekcija: {n}, poslednja {date}',
   'Sign in': 'Prijavi se',
-  'In step': 'Usklađeno',
+  Synced: 'Sinhronizovano',
   'Not synced': 'Nije sinhronizovano',
   'Choose which to keep': 'Izaberi šta ćeš zadržati',
   'Keep the account\'s progress': 'Zadrži napredak sa naloga',

@@ -243,7 +243,7 @@ export const de: Dict = {
   'No lessons yet': 'Noch keine Lektionen',
   'Lessons: {n}, last on {date}': 'Lektionen: {n}, zuletzt am {date}',
   'Sign in': 'Anmelden',
-  'In step': 'Auf dem gleichen Stand',
+  Synced: 'Synchronisiert',
   'Not synced': 'Nicht abgeglichen',
   'Choose which to keep': 'Wähle, was bleibt',
   'Keep the account\'s progress': 'Fortschritt des Kontos behalten',

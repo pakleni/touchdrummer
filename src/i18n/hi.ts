@@ -235,7 +235,7 @@ export const hi: Dict = {
   'No lessons yet': 'अभी कोई पाठ नहीं',
   'Lessons: {n}, last on {date}': 'पाठ: {n}, आखिरी {date} को',
   'Sign in': 'साइन इन',
-  'In step': 'सिंक है',
+  Synced: 'सिंक हो गया',
   'Not synced': 'सिंक नहीं हुआ',
   'Choose which to keep': 'चुनें क्या रखना है',
   'Keep the account\'s progress': 'खाते की प्रगति रखें',

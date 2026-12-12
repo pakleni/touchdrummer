@@ -32,7 +32,7 @@ export function AccountMenu() {
   const google = useRef<HTMLDivElement>(null);
   const signedIn = account.status === 'in';
   const tone: Tone = !signedIn ? 'out' : state.status === 'conflict' ? 'choose' : state.status === 'error' ? 'off' : state.status === 'syncing' ? 'busy' : 'ok';
-  const status = { out: '', ok: t('In step'), busy: t('Syncing…'), off: t('Not synced'), choose: t('Choose which to keep') }[tone];
+  const status = { out: '', ok: t('Synced'), busy: t('Syncing…'), off: t('Not synced'), choose: t('Choose which to keep') }[tone];
 
   // On a wide screen the menu is fixed in the corner, so it is set just above the chip; in the top bar it follows the chip by itself.
   // (It fades in, so the first frame before it is placed isn't seen.)

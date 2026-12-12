@@ -235,7 +235,7 @@ export const ur: Dict = {
   'No lessons yet': 'ابھی کوئی سبق نہیں',
   'Lessons: {n}, last on {date}': 'اسباق: {n}، آخری {date} کو',
   'Sign in': 'سائن ان',
-  'In step': 'ہم آہنگ',
+  Synced: 'ہم آہنگ ہو گیا',
   'Not synced': 'ہم آہنگ نہیں',
   'Choose which to keep': 'منتخب کریں کیا رکھنا ہے',
   'Keep the account\'s progress': 'اکاؤنٹ کی پیش رفت رکھیں',

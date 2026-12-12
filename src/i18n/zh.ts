@@ -234,7 +234,7 @@ export const zh: Dict = {
   'No lessons yet': '还没有练习',
   'Lessons: {n}, last on {date}': '练习次数：{n}，最近一次在 {date}',
   'Sign in': '登录',
-  'In step': '已同步',
+  Synced: '已同步',
   'Not synced': '未同步',
   'Choose which to keep': '请选择保留哪份',
   'Keep the account\'s progress': '保留账户的进度',

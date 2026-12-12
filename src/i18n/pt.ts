@@ -242,7 +242,7 @@ export const pt: Dict = {
   'No lessons yet': 'Ainda sem lições',
   'Lessons: {n}, last on {date}': 'Lições: {n}, a última em {date}',
   'Sign in': 'Iniciar sessão',
-  'In step': 'Atualizado',
+  Synced: 'Sincronizado',
   'Not synced': 'Por sincronizar',
   'Choose which to keep': 'Escolhe qual manter',
   'Keep the account\'s progress': 'Manter o progresso da conta',

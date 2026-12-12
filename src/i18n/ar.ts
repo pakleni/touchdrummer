@@ -241,7 +241,7 @@ export const ar: Dict = {
   'No lessons yet': 'لا توجد دروس بعد',
   'Lessons: {n}, last on {date}': 'الدروس: {n}، آخرها في {date}',
   'Sign in': 'تسجيل الدخول',
-  'In step': 'متزامن',
+  Synced: 'تمت المزامنة',
   'Not synced': 'غير متزامن',
   'Choose which to keep': 'اختر ما تحتفظ به',
   'Keep the account\'s progress': 'الاحتفاظ بتقدّم الحساب',

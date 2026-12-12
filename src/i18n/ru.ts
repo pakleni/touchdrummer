@@ -249,7 +249,7 @@ export const ru: Dict = {
   'No lessons yet': 'Занятий ещё нет',
   'Lessons: {n}, last on {date}': 'Занятий: {n}, последнее — {date}',
   'Sign in': 'Войти',
-  'In step': 'Синхронизировано',
+  Synced: 'Синхронизировано',
   'Not synced': 'Не синхронизировано',
   'Choose which to keep': 'Выбери, что оставить',
   'Keep the account\'s progress': 'Оставить прогресс аккаунта',

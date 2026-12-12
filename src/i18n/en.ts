@@ -246,7 +246,7 @@ export const en = {
   'Sign-in is not available right now.': 'Sign-in is not available right now.',
   'Privacy policy': 'Privacy policy',
   'Sign in': 'Sign in',
-  'In step': 'In step',
+  Synced: 'Synced',
   'Not synced': 'Not synced',
   'Choose which to keep': 'Choose which to keep',
   'Syncing…': 'Syncing…',

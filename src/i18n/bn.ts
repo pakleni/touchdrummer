@@ -235,7 +235,7 @@ export const bn: Dict = {
   'No lessons yet': 'এখনো কোনো পাঠ নেই',
   'Lessons: {n}, last on {date}': 'পাঠ: {n}, শেষবার {date}',
   'Sign in': 'সাইন ইন',
-  'In step': 'সিঙ্ক আছে',
+  Synced: 'সিঙ্ক হয়েছে',
   'Not synced': 'সিঙ্ক হয়নি',
   'Choose which to keep': 'কোনটি রাখবেন বেছে নিন',
   'Keep the account\'s progress': 'অ্যাকাউন্টের অগ্রগতি রাখুন',
