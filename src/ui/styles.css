@@ -392,7 +392,8 @@ button.acct-chip:hover:not(:disabled) { background: var(--sunken); }
 .acct-head { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.7rem; }
 .acct-head p { margin: 0; }
 .acct-title { font-weight: 650; font-size: 1.02rem; letter-spacing: -0.01em; }
-.acct-google { min-height: 2.5rem; }
+/* Google's button is a light iframe; in a dark page the browser would paint a white box behind it unless the schemes agree. */
+.acct-google { min-height: 2.5rem; color-scheme: light; }
 .acct-id { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.8rem 0; }
 .acct-id code { font: inherit; font-size: 0.8rem; font-variant-numeric: tabular-nums; word-break: break-all; padding: 0.35rem 0.55rem; background: var(--sunken); border-radius: 8px; user-select: all; }
 .acct-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

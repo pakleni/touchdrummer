@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { accounts, GOOGLE_CLIENT_ID, loadGoogle, useAccount } from '../account.ts';
-import { t } from '../i18n/index.ts';
+import { lang, t } from '../i18n/index.ts';
 import { type Summary, sync, useSync } from '../sync.ts';
 import { NavIcon } from './icons.tsx';
 
 const describe = (s: Summary) => (s.last === null ? t('No lessons yet') : t('Lessons: {n}, last on {date}', { n: s.lessons, date: new Date(s.last).toLocaleDateString() }));
+
+/** Google names Chinese by region; the other languages of the app use the same codes. */
+const googleLocale = (code: string) => (code === 'zh' ? 'zh-CN' : code);
 
 type Tone = 'out' | 'ok' | 'busy' | 'off' | 'choose';
 
@@ -31,6 +34,7 @@ export function AccountMenu() {
   const pop = useRef<HTMLDivElement>(null);
   const google = useRef<HTMLDivElement>(null);
   const signedIn = account.status === 'in';
+  const language = lang();
   const tone: Tone = !signedIn ? 'out' : state.status === 'conflict' ? 'choose' : state.status === 'error' ? 'off' : state.status === 'syncing' ? 'busy' : 'ok';
   const status = { out: '', ok: t('Synced'), busy: t('Syncing…'), off: t('Not synced'), choose: t('Choose which to keep') }[tone];
 
@@ -97,14 +101,14 @@ export function AccountMenu() {
           client_id: GOOGLE_CLIENT_ID,
           callback: async ({ credential }) => setMessage((await accounts.signIn(credential)) ? '' : t('Sign-in failed. Try again.')),
         });
-        api.renderButton(holder, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', width: 252 });
+        api.renderButton(holder, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with', width: 252, locale: googleLocale(language) });
       })
       .catch(() => live && setMessage(t('Sign-in is not available right now.')));
     return () => {
       live = false;
       holder.replaceChildren();
     };
-  }, [open, account.status]);
+  }, [open, account.status, language]);
 
   return (
     <div class="acct">
