@@ -108,4 +108,4 @@ In 6/8 and other compound signatures the staff beams the eighths in threes. Odd 
 
 The page lists every problem it found and where, for example `sections[1].bars[0] (Verse): "cowbell" is not a pad`. Fix those and import again.
 
-Songs stay on your device. If you are signed in they are saved with your account like your progress, and removed with it when you delete the account. Playing a song never changes your lesson progress.
+Songs stay on your device. If you are signed in they are saved with your account like your progress, and removed with it when you delete the account. Playing a song never changes which skills you have mastered, but the time you spend counts toward your daily goal and streak.

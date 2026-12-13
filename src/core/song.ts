@@ -1,6 +1,6 @@
-import { isPlayable } from './elements.ts';
+import { unplayable } from './elements.ts';
 import { parsePhrase } from './library.ts';
-import { BAR, type Bar, INSTRUMENTS, type Instrument, parseTime, PPQ, type TimeSig } from './music.ts';
+import { BAR, type Bar, INSTRUMENTS, type Instrument, type Note, parseTime, PPQ, type TimeSig } from './music.ts';
 import { spellBar } from './notation.ts';
 import { MAX_BPM, MIN_BPM } from './progress.ts';
 
@@ -61,6 +61,40 @@ const MAX_BARS_WRITTEN = 128;
 const MAX_BARS_PLAYED = 512;
 const MAX_REPEAT = 32;
 const MAX_ERRORS = 12;
+
+const writable = new Map<string, number[]>();
+
+/** How many steps a pad's string may have in this signature: the counts that divide the bar and that the staff can write. */
+function stepCounts(sig: TimeSig): number[] {
+  let counts = writable.get(sig.text);
+  if (!counts) {
+    counts = [];
+    for (let n = 1; n <= sig.len; n++) {
+      if (sig.len % n) continue;
+      const notes: Note[] = Array.from({ length: n }, (_, i) => ({ tick: (i * sig.len) / n, inst: 'snare', dyn: 'normal', els: [] }));
+      try {
+        spellBar(notes, 0, sig.groups);
+        counts.push(n);
+      } catch {
+        // Not a division the staff can write.
+      }
+    }
+    writable.set(sig.text, counts);
+  }
+  return counts;
+}
+
+const listOf = (counts: number[]) => (counts.length > 1 ? `${counts.slice(0, -1).join(', ')} or ${counts.at(-1)}` : String(counts[0]));
+
+/** What is wrong with a string of `n` steps in this signature, or null. */
+function stepProblem(n: number, sig: TimeSig): string | null {
+  const counts = stepCounts(sig);
+  if (n === 0) return 'has an empty bar (write "-" for a rest)';
+  if (counts.includes(n)) return null;
+  const use = `Use ${listOf(counts)} steps in ${sig.text}.`;
+  if (n > counts.at(-1)!) return `has ${n} steps, which is finer than the app can write (32nd notes and smaller are not supported). ${use}`;
+  return `has ${n} steps, which does not fit a bar of ${sig.text}. ${use}`;
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -125,6 +159,12 @@ export function parseSong(text: string): Parsed {
         }
         if (!Object.keys(lanes).length) return fail(where, 'has no pads written');
         if (fillFrom !== undefined && barTime && barTime.len !== BAR) return fail(where, '"fillFrom" only works in 4/4');
+        for (const [pad, text] of Object.entries(lanes)) {
+          for (const steps of text!.replace(/\s/g, '').split('|')) {
+            const problem = stepProblem(steps.length, barTime!);
+            if (problem) return fail(where, `"${pad}" ${problem}`);
+          }
+        }
         let made: Bar[];
         try {
           made = parsePhrase({ id: `song-${si}-${bi}`, lanes, fillFrom, len: barTime?.len, time: barTime && barTime.len !== BAR ? barTime.text : undefined });
@@ -133,7 +173,8 @@ export function parseSong(text: string): Parsed {
         }
         for (const [k, bar] of made.entries()) {
           const part = `${where}${made.length > 1 ? ` part ${k + 1}` : ''}`;
-          if (!isPlayable(bar)) return fail(part, 'cannot be played with two hands and two feet (too many strokes at once, or a ride with a hi-hat)');
+          const why = unplayable(bar);
+          if (why) return fail(part, `cannot be played: ${why}`);
           try {
             spellBar(bar.notes, 0, barTime!.groups);
           } catch {

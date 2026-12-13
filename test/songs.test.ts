@@ -133,3 +133,20 @@ test('a device with songs but no practice is not blank, so they are not wiped by
   assert.equal(isBlank(newProgress()), true);
   assert.equal(isBlank(newProgress(), [{ id: 'a', text: song() }]), false);
 });
+
+test('a lane with the wrong number of steps says which counts work in that signature', () => {
+  const six = errorsOf(song({ time: '6/8', sections: [{ bars: [{ hihat: 'xxxxxxxx' }] }] }))[0]!;
+  assert.match(six, /"hihat" has 8 steps, which does not fit a bar of 6\/8\. Use 1, 2, 3, 4, 6, 9, 12 or 18 steps in 6\/8\./);
+  const four = errorsOf(song({ sections: [{ bars: [{ hihat: 'x'.repeat(32) }] }] }))[0]!;
+  assert.match(four, /"hihat" has 32 steps, which is finer than the app can write \(32nd notes/);
+  assert.match(four, /Use 1, 2, 3, 4, 6, 8, 12 or 16 steps in 4\/4\./);
+  assert.ok(errorsOf(song({ sections: [{ bars: [{ hihat: 'x|' }] }] }))[0]!.includes('empty bar'));
+});
+
+test('a bar that cannot be played says why', () => {
+  const why = (bar: Record<string, string>) => errorsOf(song({ sections: [{ bars: [bar] }] }))[0]!;
+  assert.match(why({ hihat: 'x-x-', openhat: 'x---' }), /open and a closed hi-hat/);
+  assert.match(why({ ride: 'x---', hihat: '--x-' }), /ride and a hi-hat/);
+  assert.match(why({ snare: 'x', tom1: 'x', tom2: 'x' }), /more than two hands are needed on one step \(.*snare.*\)/);
+  assert.ok(!why({ ride: 'x---', hihat: '--x-' }).includes('two hands and two feet'), 'the old catch-all is gone');
+});

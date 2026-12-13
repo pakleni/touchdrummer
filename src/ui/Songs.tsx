@@ -7,7 +7,7 @@ import { MAX_BPM, MIN_BPM, toleranceAt } from '../core/progress.ts';
 import { EXAMPLES, type Played, playOrder, TEMPLATE } from '../core/song.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
 import { rich, t, tn } from '../i18n/index.ts';
-import { store } from '../store.ts';
+import { recordPracticeTime, store } from '../store.ts';
 import { Staff } from './Staff.tsx';
 
 /** Demo of song mode: bring your own song as a file, play it through, loop a section. It never touches skill progress. */
@@ -214,6 +214,7 @@ function Player({ song }: { song: Listed }) {
       runner.current = null;
       setSnap(r.state);
       if (demo) return;
+      recordPracticeTime(summary.seconds);
       setDone({ summary, status: [...r.state.status], order: played });
       // Looping is practice: go round again straight away.
       if (looping.current) queueMicrotask(() => void begin(false));
@@ -227,10 +228,12 @@ function Player({ song }: { song: Listed }) {
   const stop = () => {
     const r = runner.current;
     if (!r) return;
-    r.stop();
+    const { seconds, played } = r.stop();
     runner.current = null;
     setSnap(null);
     setLoop(false);
+    // Stopping early still counts what was played; listening first does not.
+    if (played) recordPracticeTime(seconds);
   };
 
   const act = useRef({ begin, stop });
