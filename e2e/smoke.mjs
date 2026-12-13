@@ -767,6 +767,31 @@ try {
   await until('this device replacing the account', () => cloud.version === 3 && cloud.data.progress.lessons === 9);
   step('when both sides changed the person chooses, and either choice is applied');
 
+  // Songs: bring one in, pick bars on the staff, listen to them, and have the song follow the account.
+  const devE = await newPage({}, noKit);
+  await online(devE, lessons(9, 20));
+  await devE.goto(url + '#songs');
+  await devE.getByRole('button', { name: 'Easy 6/8' }).click();
+  await devE.locator('.bar-hit').nth(5).waitFor();
+  assert.equal(await devE.locator('.bar-hit').count(), 6, 'two rounds of a three-bar part');
+  await devE.locator('.bar-hit').nth(1).click();
+  await devE.locator('.bar-hit').nth(2).click({ modifiers: ['Shift'] });
+  assert.deepEqual(await devE.locator('.song-strip input[type=number]').evaluateAll((els) => els.map((e) => e.value)), ['2', '3', '120']);
+  await devE.screenshot({ path: SHOTS + '17-songs.png' });
+  await devE.getByRole('button', { name: 'Listen first' }).click();
+  await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor();
+  await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor({ state: 'hidden', timeout: 40000 });
+  await until('the song being saved to the account', () => cloud.data?.songs?.length === 1);
+  assert.equal(JSON.parse(cloud.data.songs[0].text).title, 'Easy 6/8');
+  const devF = await newPage({}, noKit);
+  await online(devF, null);
+  await devF.goto(url + '#songs');
+  await until('the song arriving on a new device', async () => JSON.parse((await devF.evaluate(() => localStorage.getItem('touchdrummer-songs'))) ?? '[]').length === 1);
+  await devF.locator('.song-list').waitFor();
+  await devF.getByRole('button', { name: 'Delete' }).click();
+  await until('the deletion reaching the account', () => cloud.data?.songs === undefined);
+  step('a song can be imported, bars picked and listened to, and it follows the account');
+
   // The page whose server was out of reach had its requests refused on purpose, and the browser logs that, maybe late.
   errors.splice(0, errors.length, ...errors.filter((e) => !e.includes('net::ERR_FAILED')));
   assert.deepEqual(errors, [], 'browser console was not clean');

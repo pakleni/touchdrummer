@@ -3,16 +3,37 @@ import type { Progress } from './progress.ts';
 /** The settings that follow a person between devices. Kit, pad, volume and grading settings belong to a device. */
 export const SYNCED_SETTINGS = ['lessonBars', 'toleranceMs', 'dailyGoalMinutes', 'theme', 'language'] as const;
 
+/** A song as it is saved: the text that was imported. */
+export interface SavedSong {
+  id: string;
+  text: string;
+}
+
+/** What one person may keep, so the synced document stays well under the server's limit. */
+export const MAX_SONGS = 30;
+export const MAX_SONG_CHARS = 60_000;
+
+/** Whether a value is a saved song that fits the limits. */
+export const isSavedSong = (s: unknown): s is SavedSong =>
+  !!s && typeof s === 'object' && typeof (s as SavedSong).id === 'string' && (s as SavedSong).id.length > 0 && (s as SavedSong).id.length <= 64 && typeof (s as SavedSong).text === 'string' && (s as SavedSong).text.length <= MAX_SONG_CHARS;
+
 export interface Payload {
   settings: Record<string, unknown>;
   progress: Progress;
+  /** Left out when there are none, so people who never use songs have the same data as before. */
+  songs?: SavedSong[];
 }
 
 /** What goes to the server: the synced settings and the progress without its stroke recordings. */
-export function payloadOf(settings: Record<string, unknown>, progress: Progress): Payload {
+export function payloadOf(settings: Record<string, unknown>, progress: Progress, songs: readonly SavedSong[] = []): Payload {
   const picked: Record<string, unknown> = {};
   for (const key of SYNCED_SETTINGS) picked[key] = settings[key];
-  return { settings: picked, progress: { ...progress, history: progress.history.map(({ take: _take, raw: _raw, ...lesson }) => lesson) } };
+  const kept = songs.filter(isSavedSong).slice(0, MAX_SONGS).map(({ id, text }) => ({ id, text }));
+  return {
+    settings: picked,
+    progress: { ...progress, history: progress.history.map(({ take: _take, raw: _raw, ...lesson }) => lesson) },
+    ...(kept.length ? { songs: kept } : {}),
+  };
 }
 
 /** The same text for the same data, whatever order the keys were added in. */
@@ -26,7 +47,7 @@ export function canonical(value: unknown): string {
 }
 
 /** Whether nothing has been practised here yet. */
-export const isBlank = (p: Progress): boolean => p.lessons === 0 && p.history.length === 0 && Object.keys(p.days).length === 0 && Object.keys(p.elements).length === 0;
+export const isBlank = (p: Progress, songs: readonly unknown[] = []): boolean => songs.length === 0 && p.lessons === 0 && p.history.length === 0 && Object.keys(p.days).length === 0 && Object.keys(p.elements).length === 0;
 
 export interface Meta {
   version: number;

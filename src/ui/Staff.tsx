@@ -159,6 +159,7 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
         return staveNote;
       });
       if (group.triplet) tuplets.push(new Tuplet(staveNotes, { numNotes: 3, notesOccupied: 2 }));
+      for (const [a, b] of group.runs ?? []) tuplets.push(new Tuplet(staveNotes.slice(a, b), { numNotes: 3, notesOccupied: 2 }));
       const beamable = staveNotes.filter((n, i) => !n.isRest() && group.symbols[i]!.length < 12 && group.symbols[i]!.duration !== 'q');
       if (beamable.length > 1) beams.push(new Beam(beamable));
       return staveNotes;

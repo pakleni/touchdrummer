@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BAR, parseTime } from '../src/core/music.ts';
+import { spellBar } from '../src/core/notation.ts';
+import { EXAMPLES, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION } from '../src/core/song.ts';
+import { isBlank, MAX_SONGS, payloadOf } from '../src/core/sync.ts';
+import { newProgress } from '../src/core/progress.ts';
+
+const song = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({ format: SONG_FORMAT, version: SONG_VERSION, title: 'T', bpm: 100, sections: [{ name: 'A', bars: [{ hihat: 'x-x-x-x-', kick: 'x---x---' }] }], ...over });
+
+const errorsOf = (text: string): string[] => {
+  const p = parseSong(text);
+  assert.equal(p.ok, false);
+  return p.ok ? [] : p.errors;
+};
+
+test('time signatures: beats, bar length and how the bar is felt', () => {
+  assert.deepEqual(parseTime('4/4'), { text: '4/4', len: 48, beat: 12, groups: [12, 12, 12, 12], pulse: 12 });
+  assert.deepEqual(parseTime('3/4'), { text: '3/4', len: 36, beat: 12, groups: [12, 12, 12], pulse: 12 });
+  assert.deepEqual(parseTime('6/8'), { text: '6/8', len: 36, beat: 6, groups: [18, 18], pulse: 18 });
+  assert.deepEqual(parseTime('3/8'), { text: '3/8', len: 18, beat: 6, groups: [18], pulse: 18 });
+  assert.deepEqual(parseTime('5/8')?.groups, [12, 18], 'five eighths is two plus three');
+  assert.deepEqual(parseTime('7/8')?.groups, [12, 12, 18]);
+  for (const bad of ['0/4', '17/4', '4/3', '4', 'x/4', 4, null, undefined]) assert.equal(parseTime(bad), null, String(bad));
+});
+
+test('a song reads, defaults to 4/4 and plays its sections in order, repeats included', () => {
+  const p = parseSong(song({ sections: [{ name: 'A', repeat: 2, bars: [{ kick: 'x---' }, { kick: '--x-' }] }, { name: 'B', bars: [{ kick: 'xxxx' }] }] }));
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  assert.equal(p.bars, 5, 'bars as they are played');
+  assert.equal(p.song.time.text, '4/4');
+  const order = playOrder(p.song);
+  assert.deepEqual(order.map((o) => [o.section, o.round]), [[0, 0], [0, 0], [0, 1], [0, 1], [1, 0]]);
+  assert.deepEqual(playOrder(p.song, 1).map((o) => o.section), [1]);
+});
+
+test('bpm counts the note under the signature, so 6/8 at 120 is 60 quarters a minute', () => {
+  const p = parseSong(song({ time: '6/8', bpm: 120, sections: [{ bars: [{ hihat: 'x-xx-x' }] }] }));
+  assert.ok(p.ok);
+  if (p.ok) assert.equal(quarterBpm(p.song), 60);
+  const q = parseSong(song({ bpm: 90 }));
+  assert.ok(q.ok);
+  if (q.ok) assert.equal(quarterBpm(q.song), 90);
+});
+
+test('a section or a bar can change the signature, and a bar keeps its own length', () => {
+  const p = parseSong(song({ time: '6/8', sections: [{ name: 'A', bars: [{ hihat: 'x-xx-x' }, { hihat: 'x-x', time: '3/8' }] }, { name: 'B', time: '4/4', bars: [{ kick: 'x---' }] }] }));
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  const bars = playOrder(p.song).map((o) => o.bar);
+  assert.deepEqual(bars.map((b) => b.len ?? BAR), [36, 18, BAR]);
+});
+
+test('problems are reported with where they are, and several at once', () => {
+  assert.match(errorsOf('{nope')[0]!, /not valid JSON/);
+  assert.match(errorsOf('[]')[0]!, /JSON object/);
+  const many = errorsOf(JSON.stringify({ format: 'x', version: 9, title: '', bpm: 5, time: '4/3', sections: [] }));
+  assert.ok(many.length >= 5);
+  assert.ok(many.some((e) => e.startsWith('bpm')));
+  assert.ok(errorsOf(song({ sections: [{ bars: [{ cowbell: 'x' }] }] })).some((e) => e.includes('cowbell')));
+  assert.ok(errorsOf(song({ sections: [{ bars: [{ kick: 5 }] }] })).some((e) => e.includes('must be a string')));
+  assert.ok(errorsOf(song({ sections: [{ bars: [{}] }] })).some((e) => e.includes('no pads')));
+  assert.ok(errorsOf(song({ sections: [{ repeat: 99, bars: [{ kick: 'x' }] }] })).some((e) => e.includes('repeat')));
+  assert.ok(errorsOf(song({ sections: [{ bars: [{ kick: 'x---', fillFrom: 2, time: '6/8' }] }] })).some((e) => e.includes('fillFrom')));
+});
+
+test('too many bars are refused, written or played', () => {
+  const bars = Array.from({ length: 129 }, () => ({ kick: 'x---' }));
+  assert.ok(errorsOf(song({ sections: [{ bars }] })).length > 0);
+  const heavy = Array.from({ length: 5 }, () => ({ repeat: 32, bars: Array.from({ length: 4 }, () => ({ kick: 'x---' })) }));
+  assert.ok(errorsOf(song({ sections: heavy })).length > 0, '640 bars played');
+});
+
+test('a bar that cannot be played with two hands and two feet is refused', () => {
+  assert.ok(errorsOf(song({ sections: [{ bars: [{ hihat: 'x', snare: 'x', tom1: 'x', tom2: 'x', floor: 'x' }] }] })).some((e) => e.includes('two hands')));
+});
+
+test('the built-in examples are valid', () => {
+  for (const text of EXAMPLES) assert.ok(parseSong(text).ok);
+});
+
+test('6/8 is written as two groups of three eighths', () => {
+  const p = parseSong(song({ time: '6/8', sections: [{ bars: [{ hihat: 'x-xx-x', kick: 'x-----' }] }] }));
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  const bar = playOrder(p.song)[0]!.bar;
+  const groups = spellBar(bar.notes, 0, p.song.time.groups);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups.map((g) => g.symbols.reduce((a, s) => a + s.length, 0)), [18, 18]);
+  assert.ok(groups.every((g) => g.runs === undefined && !g.triplet));
+});
+
+test('sixteenth triplets inside an eighth of 6/8 are written as bracketed cells', () => {
+  // Beat 4 an eighth, then a rest and two sixteenth triplets on beats 5 and 6: 18 steps of two ticks.
+  const lane = 'x--x--x--x---xx-xx';
+  const p = parseSong(song({ time: '6/8', sections: [{ bars: [{ hihat: lane, kick: 'x-----------------' }] }] }));
+  assert.ok(p.ok, JSON.stringify(p));
+  if (!p.ok) return;
+  const [first, second] = spellBar(playOrder(p.song)[0]!.bar.notes, 0, p.song.time.groups);
+  assert.equal(first!.runs, undefined, 'plain eighths need no bracket');
+  assert.deepEqual(second!.runs, [[1, 4], [4, 7]]);
+  assert.deepEqual(second!.symbols.map((s) => [s.length, s.duration, s.notes.length > 0]), [[6, '8', true], [2, '16', false], [2, '16', true], [2, '16', true], [2, '16', false], [2, '16', true], [2, '16', true]]);
+  assert.equal(second!.symbols.reduce((a, s) => a + s.length, 0), 18, 'the group is filled exactly');
+});
+
+test('sixteenths on the grid of the beat still use the old spelling', () => {
+  const p = parseSong(song({ time: '6/8', sections: [{ bars: [{ hihat: 'x-x-x-x-x-x-' }] }] }));
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  assert.ok(spellBar(playOrder(p.song)[0]!.bar.notes, 0, p.song.time.groups).every((g) => g.runs === undefined));
+});
+
+test('songs go with the synced data only when there are some', () => {
+  const settings = { lessonBars: 8 };
+  const plain = payloadOf(settings, newProgress());
+  assert.equal('songs' in plain, false);
+  const withSongs = payloadOf(settings, newProgress(), [{ id: 'a', text: song() }, { id: '', text: 'no id' }, { id: 'b', text: 'x'.repeat(70_000) }]);
+  assert.deepEqual(withSongs.songs, [{ id: 'a', text: song() }], 'only songs that fit are sent');
+  const lots = payloadOf(settings, newProgress(), Array.from({ length: MAX_SONGS + 5 }, (_, i) => ({ id: String(i), text: song() })));
+  assert.equal(lots.songs?.length, MAX_SONGS);
+});
+
+test('a device with songs but no practice is not blank, so they are not wiped by a pull', () => {
+  assert.equal(isBlank(newProgress()), true);
+  assert.equal(isBlank(newProgress(), [{ id: 'a', text: song() }]), false);
+});

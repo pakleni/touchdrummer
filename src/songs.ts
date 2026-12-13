@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
+import { t } from './i18n/index.ts';
 import { parseSong, type Song } from './core/song.ts';
+import { isSavedSong, MAX_SONG_CHARS, MAX_SONGS, type SavedSong } from './core/sync.ts';
 
-/** Demo: songs live on this device only, apart from progress. They are kept as the text that was imported. */
+/** Songs are kept as the text that was imported, apart from progress. Signed-in people get them synced with their account. */
 const KEY = 'touchdrummer-songs';
 
-export interface Saved {
-  id: string;
-  text: string;
-}
+export type Saved = SavedSong;
 export interface Listed extends Saved {
   song: Song;
   bars: number;
@@ -16,7 +15,7 @@ export interface Listed extends Saved {
 let saved: Saved[] = (() => {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((s) => typeof s?.id === 'string' && typeof s?.text === 'string') : [];
+    return Array.isArray(list) ? list.filter(isSavedSong) : [];
   } catch {
     return [];
   }
@@ -45,6 +44,8 @@ export const songs = {
   },
   /** Add a song from text. Returns what was wrong, or the new song's id. */
   add(text: string): { ok: true; id: string } | { ok: false; errors: string[] } {
+    if (text.length > MAX_SONG_CHARS) return { ok: false, errors: [t('That file is too big to be a song.')] };
+    if (saved.length >= MAX_SONGS) return { ok: false, errors: [t('You can keep up to {n} songs. Delete one first.', { n: MAX_SONGS })] };
     const p = parseSong(text);
     if (!p.ok) return p;
     const id = crypto.randomUUID();
@@ -53,6 +54,16 @@ export const songs = {
   },
   remove(id: string) {
     change(saved.filter((s) => s.id !== id));
+  },
+  /** What is saved, for syncing. */
+  saved: (): readonly Saved[] => saved,
+  /** The account's songs replace this device's. */
+  replace(next: readonly Saved[]) {
+    change(next.filter(isSavedSong).slice(0, MAX_SONGS).map(({ id, text }) => ({ id, text })));
+  },
+  subscribe(fn: () => void) {
+    listeners.add(fn);
+    return () => void listeners.delete(fn);
   },
 };
 

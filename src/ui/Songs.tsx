@@ -6,6 +6,7 @@ import { PPQ } from '../core/music.ts';
 import { MAX_BPM, MIN_BPM, toleranceAt } from '../core/progress.ts';
 import { EXAMPLES, type Played, playOrder } from '../core/song.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
+import { rich, t, tn } from '../i18n/index.ts';
 import { store } from '../store.ts';
 import { Staff } from './Staff.tsx';
 
@@ -32,23 +33,23 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
   const [pasting, setPasting] = useState(false);
   const [text, setText] = useState('');
 
-  const add = (source: string, name = 'This file') => {
+  const add = (source: string, name = t('This file')) => {
     const r = songs.add(source);
     if (r.ok) {
       setErrors([]);
       setText('');
       setPasting(false);
       onPicked(r.id);
-    } else setErrors([`${name} cannot be used:`, ...r.errors]);
+    } else setErrors([t('{name} cannot be used:', { name }), ...r.errors]);
   };
 
   return (
-    <section class="lesson song-library" aria-label="Your songs">
+    <section class="lesson song-library" aria-label={t('Your songs')}>
       <div class="song-head">
-        <h2>Your songs</h2>
+        <h2>{t('Your songs')}</h2>
         <div class="song-actions">
           <label class="button">
-            Import a file
+            {t('Import a file')}
             <input
               type="file"
               accept=".json,application/json"
@@ -60,14 +61,14 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
               }}
             />
           </label>
-          <button type="button" onClick={() => setPasting(!pasting)}>{pasting ? 'Cancel' : 'Paste JSON'}</button>
+          <button type="button" onClick={() => setPasting(!pasting)}>{pasting ? t('Cancel') : t('Paste JSON')}</button>
         </div>
       </div>
 
       {pasting && (
         <div class="song-paste">
           <textarea rows={10} spellcheck={false} placeholder='{ "format": "touchdrummer-song", "version": 1, … }' value={text} onInput={(e) => setText(e.currentTarget.value)} />
-          <button type="button" class="primary" disabled={!text.trim()} onClick={() => add(text, 'This text')}>Add song</button>
+          <button type="button" class="primary" disabled={!text.trim()} onClick={() => add(text, t('This text'))}>{t('Add song')}</button>
         </div>
       )}
 
@@ -84,9 +85,9 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
 
       {list.length === 0 ? (
         <p class="song-empty">
-          No songs yet. Import a song file (the format is described in src/core/song.ts), or try a small example:{' '}
+          {t('No songs yet. Import a song file, or try a small example:')}{' '}
           {EXAMPLES.map((ex, i) => (
-            <button key={i} type="button" class="link" onClick={() => add(ex, 'The example')}>{(JSON.parse(ex) as { title: string }).title}</button>
+            <button key={i} type="button" class="link" onClick={() => add(ex, t('The example'))}>{(JSON.parse(ex) as { title: string }).title}</button>
           )).flatMap((b, i) => (i ? [', ', b] : [b]))}
           .
         </p>
@@ -96,16 +97,16 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
             <li key={s.id}>
               <button type="button" class="song-pick" onClick={() => onPicked(s.id)}>
                 <strong>{s.song.title}</strong>
-                <span>{s.song.time.text} · {s.song.bpm} BPM · {s.bars} bars · {s.song.sections.length} {s.song.sections.length === 1 ? 'section' : 'sections'}</span>
+                <span>{s.song.time.text} · {s.song.bpm} BPM · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
               </button>
-              <button type="button" class="link" onClick={() => download(s)}>Export</button>
-              <button type="button" class="link" onClick={() => confirm(`Delete "${s.song.title}"?`) && songs.remove(s.id)}>Delete</button>
+              <button type="button" class="link" onClick={() => download(s)}>{t('Export')}</button>
+              <button type="button" class="link" onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>{t('Delete')}</button>
             </li>
           ))}
         </ul>
       )}
       <p class="song-hint">
-        Songs stay on this device and are kept apart from your lesson progress: playing one never changes what you have mastered.
+        {t('Songs are kept apart from your lesson progress: playing one never changes what you have mastered. They stay on this device unless you sign in, then they follow your account.')}
       </p>
     </section>
   );
@@ -117,9 +118,9 @@ function Step(props: { label: string; value: number; min: number; max: number; s
   const set = (n: number) => props.onChange(Math.max(min, Math.min(max, Math.round(n))));
   return (
     <span class="stepper" role="group" aria-label={props.label}>
-      <button type="button" aria-label={`${props.label}: less`} disabled={props.disabled || value <= min} onClick={() => set(value - step)}>−</button>
+      <button type="button" aria-label={t('{label}: less', { label: props.label })} disabled={props.disabled || value <= min} onClick={() => set(value - step)}>−</button>
       <input type="number" min={min} max={max} value={value} disabled={props.disabled} aria-label={props.label} onChange={(e) => e.currentTarget.value !== '' && set(e.currentTarget.valueAsNumber)} />
-      <button type="button" aria-label={`${props.label}: more`} disabled={props.disabled || value >= max} onClick={() => set(value + step)}>+</button>
+      <button type="button" aria-label={t('{label}: more', { label: props.label })} disabled={props.disabled || value >= max} onClick={() => set(value + step)}>+</button>
     </span>
   );
 }
@@ -248,48 +249,51 @@ function Player({ song }: { song: Listed }) {
   // The runner counts from the first bar played; the staff counts from the start of the song.
   const shifted = <T,>(byBar: Record<number, T>) => Object.fromEntries(Object.entries(byBar).map(([k, v]) => [Number(k) + from, v])) as Record<number, T>;
   const here = snap && all[Math.min(from + snap.pointer, all.length - 1)];
-  const sectionName = (p: Played) => `${song.song.sections[p.section]!.name}${song.song.sections[p.section]!.repeat > 1 ? `, time ${p.round + 1} of ${song.song.sections[p.section]!.repeat}` : ''}`;
+  const sectionName = (p: Played) => {
+    const s = song.song.sections[p.section]!;
+    return s.repeat > 1 ? t('{name}, time {n} of {m}', { name: s.name, n: p.round + 1, m: s.repeat }) : s.name;
+  };
 
   return (
     <section class="lesson song-player" aria-label={song.song.title}>
       <div class="song-head">
         <h2>{song.song.title}</h2>
         <p class="song-meta">
-          <span class="song-sig" title="Time signature">{song.song.time.text}</span>
-          {all.length} bars
+          <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
+          {tn('{n} bars', all.length)}
         </p>
       </div>
 
-      <div class="song-parts" role="group" aria-label="Part of the song">
-        <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>Whole song</button>
+      <div class="song-parts" role="group" aria-label={t('Part of the song')}>
+        <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>{t('Whole song')}</button>
         {song.song.sections.map((s, i) => (
           <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(spans[i]!)}>
             {s.name}
             {s.repeat > 1 && <small>×{s.repeat}</small>}
           </button>
         ))}
-        {picked === '-1' && <span class="chip" aria-pressed="true">{from === to ? `Bar ${from + 1}` : `Bars ${from + 1}–${to + 1}`}</span>}
+        {picked === '-1' && <span class="chip" aria-pressed="true">{from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })}</span>}
       </div>
 
       <div class="song-strip">
         <div class="song-group">
-          <span class="song-label">Bars</span>
-          <Step label="First bar" value={from + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([n - 1, Math.max(to, n - 1)])} />
-          <span class="song-label">to</span>
-          <Step label="Last bar" value={to + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([Math.min(from, n - 1), n - 1])} />
-          <span class="song-count">{to - from + 1 === 1 ? '1 bar' : `${to - from + 1} bars`}</span>
+          <span class="song-label">{t('Bars')}</span>
+          <Step label={t('First bar')} value={from + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([n - 1, Math.max(to, n - 1)])} />
+          <span class="song-label">{t('to')}</span>
+          <Step label={t('Last bar')} value={to + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([Math.min(from, n - 1), n - 1])} />
+          <span class="song-count">{tn('{n} bars', to - from + 1)}</span>
         </div>
         <div class="song-group">
-          <span class="song-label">Tempo</span>
-          <Step label="Tempo" value={bpm} min={MIN_BPM} max={MAX_BPM} step={5} disabled={running} onChange={setTempo} />
-          <span class="song-count" title={`Counted in ${unit} notes, as the song is written`}>BPM</span>
+          <span class="song-label">{t('Tempo')}</span>
+          <Step label={t('Tempo')} value={bpm} min={MIN_BPM} max={MAX_BPM} step={5} disabled={running} onChange={setTempo} />
+          <span class="song-count" title={unit === 'quarter' ? t('Counted in quarter notes, as the song is written') : t('Counted in eighth notes, as the song is written')}>BPM</span>
         </div>
         <button type="button" class="song-loop" aria-pressed={loop} onClick={() => setLoop(!loop)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4" /></svg>
-          Loop
+          {t('Loop')}
         </button>
       </div>
-      {!running && <p class="song-help">Click a bar on the staff to practise just that one. Shift-click another to take everything in between.</p>}
+      {!running && <p class="song-help">{t('Click a bar on the staff to practise just that one. Shift-click another to take everything in between.')}</p>}
 
       <Staff
         bars={bars}
@@ -311,22 +315,22 @@ function Player({ song }: { song: Listed }) {
       {!running ? (
         <div class="idle">
           <p>
-            {to > from ? `Bars ${from + 1} to ${to + 1}. ` : `Bar ${from + 1}. `}
-            Hit <strong>Start</strong> (or press Enter).{' '}
-            <button type="button" class="link" onClick={() => void begin(true)}>Listen first</button>
+            {to > from ? t('Bars {a} to {b}.', { a: from + 1, b: to + 1 }) : t('Bar {n}.', { n: from + 1 })}{' '}
+            {rich('Hit {start} (or press Enter).', { start: <strong>{t('Start')}</strong> })}{' '}
+            <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first')}</button>
           </p>
-          <button type="button" class="primary" onClick={() => void begin(false)}>{done ? 'Play again' : 'Start'}</button>
+          <button type="button" class="primary" onClick={() => void begin(false)}>{done ? t('Play again') : t('Start')}</button>
         </div>
       ) : (
         <div class="running">
           <span>
-            Bar {from + Math.min(snap!.pointer + 1, snap!.bars.length)}
+            {t('Bar {n}', { n: from + Math.min(snap!.pointer + 1, snap!.bars.length) })}
             {here ? ` · ${sectionName(here)}` : ''}
           </span>
-          <button type="button" class="link" onClick={stop}>Stop (Esc)</button>
+          <button type="button" class="link" onClick={stop}>{t('Stop (Esc)')}</button>
         </div>
       )}
-      {blocked && <p class="notice">Your browser blocked the sound. Click Start with the mouse once to allow it.</p>}
+      {blocked && <p class="notice">{t('Your browser blocked the sound. Click Start with the mouse once to allow it.')}</p>}
 
       {done && !running && <Score done={done} song={song} />}
     </section>
@@ -344,8 +348,8 @@ function Score({ done, song }: { done: Finished; song: Listed }) {
   return (
     <div class="song-score" aria-live="polite">
       <p class="song-total">
-        <strong>{Math.round(summary.accuracy * 100)}%</strong> accurate · {clean} of {status.length} bars clean
-        {offset !== null && Math.abs(offset) >= 3 ? ` · ${Math.round(Math.abs(offset))} ms ${offset > 0 ? 'late' : 'early'} on average` : ''}
+        {rich('{pct} accurate · {clean} of {total} bars clean', { pct: <strong>{Math.round(summary.accuracy * 100)}%</strong>, clean, total: status.length })}
+        {offset !== null && Math.abs(offset) >= 3 ? ` · ${t(offset > 0 ? '{ms} ms late on average' : '{ms} ms early on average', { ms: Math.round(Math.abs(offset)) })}` : ''}
       </p>
       {rows.length > 1 && (
         <ul>

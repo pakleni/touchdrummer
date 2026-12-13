@@ -3,6 +3,7 @@ import { accounts, call, SYNC_META } from './account.ts';
 import { reviveProgress } from './core/progress.ts';
 import { cleanSettings } from './core/settings.ts';
 import { canonical, isBlank, type Meta, type Payload, payloadOf, plan } from './core/sync.ts';
+import { songs } from './songs.ts';
 import { store } from './store.ts';
 import { takes } from './takes.ts';
 
@@ -44,7 +45,7 @@ const writeMeta = (account: string, meta: Meta) => {
   }
 };
 
-const localPayload = (): Payload => payloadOf(store.get().settings as unknown as Record<string, unknown>, store.get().progress);
+const localPayload = (): Payload => payloadOf(store.get().settings as unknown as Record<string, unknown>, store.get().progress, songs.saved());
 const hashOf = (p: Payload) => sha(canonical(p));
 const summary = (p: { lessons: number; history: { at: number }[] }): Summary => ({ lessons: p.lessons, last: p.history.at(-1)?.at ?? null });
 
@@ -58,11 +59,12 @@ async function fetchServer(): Promise<Server | null> {
   return { version: res.data.version, data: (res.data.data as Payload | null) ?? null };
 }
 
-/** Make this device's progress and shared settings the server's. Returns the new hash, or null if it didn't take. */
+/** Make this device's progress, songs and shared settings the server's. Returns the new hash, or null if it didn't take. */
 async function applyServer(data: Payload): Promise<string> {
   const progress = reviveProgress(data.progress);
   const settings = cleanSettings({ ...store.get().settings, ...data.settings }, store.get().settings);
   store.set({ settings, progress });
+  songs.replace(data.songs ?? []);
   // Recordings of lessons that are no longer in the history have nothing to belong to.
   if (takes.available()) await takes.keepOnly(new Set(progress.history.map((l) => l.at)));
   return hashOf(localPayload());
@@ -101,7 +103,7 @@ async function once(quick: boolean): Promise<void> {
   const server = await fetchServer();
   if (!server) return set({ status: 'error' });
   const serverHash = server.data ? await hashOf(server.data) : '';
-  const action = plan({ hasData: server.data !== null, version: server.version, hash: serverHash }, meta, localHash, isBlank(store.get().progress));
+  const action = plan({ hasData: server.data !== null, version: server.version, hash: serverHash }, meta, localHash, isBlank(store.get().progress, songs.saved()));
 
   if (action === 'nothing') writeMeta(id, { version: server.version, hash: localHash });
   else if (action === 'pull') writeMeta(id, { version: server.version, hash: await applyServer(server.data!) });
@@ -162,11 +164,13 @@ export function startSync(): void {
     wasIn = isIn;
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  store.subscribe(() => {
+  const changed = () => {
     if (accounts.get().status !== 'in' || current.status === 'conflict') return;
     clearTimeout(timer);
     timer = setTimeout(() => void run(true), SETTLE_MS);
-  });
+  };
+  store.subscribe(changed);
+  songs.subscribe(changed);
   const back = () => accounts.get().status === 'in' && current.status !== 'conflict' && void run();
   document.addEventListener('visibilitychange', () => !document.hidden && back());
   window.addEventListener('online', back);
