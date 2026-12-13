@@ -19,7 +19,7 @@ import { MAX_BPM, MIN_BPM } from './progress.ts';
  *
  * A bar has one string per pad, written as the lessons are: each bar cut into equal steps
  * (8 eighths, 16 sixteenths, 12 triplets), with x hit, X accent, g ghost, f flam, d drag and - rest.
- * "|" inside a string makes more bars at once, and "fillFrom" (beat 1-4, 4/4 only) marks a fill that the next bar resolves.
+ * "|" inside a string makes more bars at once.
  *
  * "time" is the time signature (3/4, 6/8, 12/8 …; 4/4 if left out). It can also be given on a section, or on a single
  * bar, for the odd bar. "bpm" counts the note on the bottom of the song's signature: quarters in 4/4 and 3/4, eighths in 6/8.
@@ -141,16 +141,12 @@ export function parseSong(text: string): Parsed {
         const where = `${at}.bars[${bi}]${name ? ` (${name})` : ''}`;
         if (!isObject(b)) return fail(where, 'must be an object with one string per pad');
         const lanes: Partial<Record<Instrument, string>> = {};
-        let fillFrom: number | undefined;
         let barTime = sectionTime;
         for (const [key, value] of Object.entries(b)) {
           if (key === 'time') {
             const given = parseTime(value);
             if (!given) return fail(where, '"time" must be a signature such as "4/4", "3/4" or "6/8"');
             barTime = given;
-          } else if (key === 'fillFrom') {
-            if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 4) return fail(where, '"fillFrom" must be a beat from 1 to 4');
-            fillFrom = value as number;
           } else if (!(INSTRUMENTS as readonly string[]).includes(key)) {
             return fail(where, `"${key}" is not a pad (use ${INSTRUMENTS.join(', ')})`);
           } else if (typeof value !== 'string') {
@@ -158,7 +154,6 @@ export function parseSong(text: string): Parsed {
           } else lanes[key as Instrument] = value;
         }
         if (!Object.keys(lanes).length) return fail(where, 'has no pads written');
-        if (fillFrom !== undefined && barTime && barTime.len !== BAR) return fail(where, '"fillFrom" only works in 4/4');
         for (const [pad, text] of Object.entries(lanes)) {
           for (const steps of text!.replace(/\s/g, '').split('|')) {
             const problem = stepProblem(steps.length, barTime!);
@@ -167,7 +162,7 @@ export function parseSong(text: string): Parsed {
         }
         let made: Bar[];
         try {
-          made = parsePhrase({ id: `song-${si}-${bi}`, lanes, fillFrom, len: barTime?.len, time: barTime && barTime.len !== BAR ? barTime.text : undefined });
+          made = parsePhrase({ id: `song-${si}-${bi}`, lanes, len: barTime?.len, time: barTime && barTime.len !== BAR ? barTime.text : undefined });
         } catch (e) {
           return fail(where, (e as Error).message.replace(/^song-\d+-\d+: /, ''));
         }

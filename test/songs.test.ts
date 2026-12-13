@@ -63,7 +63,7 @@ test('problems are reported with where they are, and several at once', () => {
   assert.ok(errorsOf(song({ sections: [{ bars: [{ kick: 5 }] }] })).some((e) => e.includes('must be a string')));
   assert.ok(errorsOf(song({ sections: [{ bars: [{}] }] })).some((e) => e.includes('no pads')));
   assert.ok(errorsOf(song({ sections: [{ repeat: 99, bars: [{ kick: 'x' }] }] })).some((e) => e.includes('repeat')));
-  assert.ok(errorsOf(song({ sections: [{ bars: [{ kick: 'x---', fillFrom: 2, time: '6/8' }] }] })).some((e) => e.includes('fillFrom')));
+  assert.ok(errorsOf(song({ sections: [{ bars: [{ kick: 'x---', fillFrom: 2 }] }] })).some((e) => e.includes('"fillFrom" is not a pad')), 'fillFrom is not part of the song format');
 });
 
 test('too many bars are refused, written or played', () => {
