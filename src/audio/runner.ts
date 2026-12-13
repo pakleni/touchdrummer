@@ -14,6 +14,10 @@ export interface RunnerConfig {
   demo: boolean;
   /** Ticks between clicks: a quarter note unless the song counts in eighths. */
   clickTicks?: number;
+  /** A bar of clicks before the first bar. On unless false. */
+  countIn?: boolean;
+  /** Go round again after the last bar, with no gap and no new count-in, until `loop` is turned off. Can be changed while running. */
+  loop?: boolean;
   grade: GradeOptions;
   latencyMs: number;
 }
@@ -24,6 +28,8 @@ export interface RunnerState {
   phase: Phase;
   /** The beat of the count-in, 1 to 4. */
   count: number | null;
+  /** How many times round the bars the run has completed. */
+  pass: number;
   bars: Bar[];
   /** The bar being played. */
   pointer: number;
@@ -55,6 +61,9 @@ export interface LessonSummary {
   /** Every hit as it arrived, including those left out and those on unassigned pads. */
   raw: RawHit[];
   seconds: number;
+  /** How many times each bar was judged and how many of those it was played cleanly, over every pass. */
+  barPlays: number[];
+  barClean: number[];
 }
 
 const LOOKAHEAD_S = 0.15;
@@ -109,22 +118,33 @@ export class Runner {
   private accurate = 0;
   private offSum = 0;
   private offCount = 0;
+  private hitCount = 0;
+  private barPlays: number[];
+  private barClean: number[];
+  /** Whether to go round again; the person can change it while playing. */
+  loop: boolean;
+  /** How long one pass is, in ms, and how many passes of clicks have been written out. */
+  private total = 0;
+  private clickPass = 0;
 
   constructor(cfg: RunnerConfig) {
     this.cfg = cfg;
+    this.loop = cfg.loop === true && !cfg.demo;
     this.flow = new LessonFlow(cfg.units);
+    this.barPlays = this.flow.bars.map(() => 0);
+    this.barClean = this.flow.bars.map(() => 0);
     const click = cfg.clickTicks ?? PPQ;
     this.clickMs = tickToMs(click, cfg.bpm);
     for (const bar of this.flow.bars) this.starts.push(this.starts.at(-1)! + tickToMs(barLen(bar), cfg.bpm));
+    this.total = this.starts.at(-1)!;
     // The count-in is one bar of clicks, the first one stressed, then each bar clicks the same way.
-    this.countBeats = Math.max(1, Math.round(barLen(this.flow.bars[0]!) / click));
+    this.countBeats = cfg.countIn === false ? 0 : Math.max(1, Math.round(barLen(this.flow.bars[0]!) / click));
     for (let i = -this.countBeats; i < 0; i++) this.clicks.push({ ms: i * this.clickMs, bar: i === -this.countBeats });
-    this.flow.bars.forEach((bar, b) => {
-      for (let k = 0; k * click < barLen(bar); k++) this.clicks.push({ ms: this.starts[b]! + k * this.clickMs, bar: k === 0 });
-    });
+    this.addClicks(0);
     this.state = {
       phase: 'countin',
       count: null,
+      pass: 0,
       bars: this.flow.bars,
       pointer: 0,
       status: [...this.flow.status],
@@ -134,8 +154,23 @@ export class Runner {
     };
   }
 
+  /** The clicks of one pass round the bars. */
+  private addClicks(pass: number) {
+    const click = this.cfg.clickTicks ?? PPQ;
+    this.flow.bars.forEach((bar, b) => {
+      for (let k = 0; k * click < barLen(bar); k++) this.clicks.push({ ms: pass * this.total + this.starts[b]! + k * this.clickMs, bar: k === 0 });
+    });
+    this.clickPass = pass;
+  }
+
+  /** Where a slot begins, in ms from the first bar's start. Slots go on counting through the passes. */
+  private at(slot: number): number {
+    const n = this.flow.bars.length;
+    return Math.floor(slot / n) * this.total + this.starts[slot % n]!;
+  }
+
   private slotMs(slot: number): number {
-    return this.starts[slot + 1]! - this.starts[slot]!;
+    return this.at(slot + 1) - this.at(slot);
   }
 
   /** Milliseconds from the start of the first bar, as heard. Negative during the count-in. */
@@ -162,6 +197,7 @@ export class Runner {
         this.raw.push([Math.round(at), h.note ?? null, h.inst ?? null, h.velocity]);
         if (!h.inst) return;
         this.hits.push({ inst: h.inst, velocity: h.velocity, time: at - this.cfg.latencyMs, id: this.nextId++ });
+        this.hitCount++;
         this.dirty = true;
       });
       const offDropped = padDropped.on((h) => this.raw.push([Math.round(this.position(h.time)), h.note ?? null, h.inst ?? null, h.velocity, h.why]));
@@ -173,13 +209,13 @@ export class Runner {
     this.raf = requestAnimationFrame(this.frame);
   }
 
-  /** End early. Reports how long you played and whether you played at all. */
-  stop(): { seconds: number; played: boolean } {
+  /** End early. Reports how long you played, whether you played at all and how the bars judged so far went. */
+  stop(): { seconds: number; played: boolean; summary: LessonSummary } {
     const seconds = Math.max(0, (this.position() + this.countBeats * this.clickMs) / 1000);
-    const played = this.hits.length > 0;
+    const played = this.hitCount > 0;
     this.halt();
     this.finished = true;
-    return { seconds, played };
+    return { seconds, played, summary: this.summary(seconds) };
   }
 
   private halt() {
@@ -193,7 +229,12 @@ export class Runner {
   private schedule() {
     const ctx = audio.ctx;
     const spb = 60 / this.cfg.bpm;
-    while (!this.finished && this.nextClick < this.clicks.length) {
+    while (!this.finished) {
+      // Going round again: write out the next pass's clicks as the last of this one is reached.
+      if (this.nextClick >= this.clicks.length) {
+        if (!this.loop) break;
+        this.addClicks(this.clickPass + 1);
+      }
       const click = this.clicks[this.nextClick]!;
       const t = this.start + click.ms / 1000;
       if (t > ctx.currentTime + LOOKAHEAD_S) break;
@@ -222,7 +263,8 @@ export class Runner {
     if (this.finished) return;
     const pos = this.position();
     if (pos < 0) {
-      const count = Math.min(this.countBeats, Math.floor((pos + this.countBeats * this.clickMs) / this.clickMs) + 1);
+      // Without a count-in there is only the moment before the first bar, with nothing to count.
+      const count = this.countBeats ? Math.min(this.countBeats, Math.floor((pos + this.countBeats * this.clickMs) / this.clickMs) + 1) : null;
       if (count !== this.state.count) {
         this.state.count = count;
         this.emit();
@@ -234,34 +276,36 @@ export class Runner {
         this.state.count = null;
         this.emit();
       }
-      while (!this.finished && pos >= this.starts[this.slot + 1]! + FINALIZE_DELAY_MS) this.finalize();
+      while (!this.finished && pos >= this.at(this.slot + 1) + FINALIZE_DELAY_MS) this.finalize();
       if (this.finished) return;
       const now = performance.now();
       if (!this.cfg.demo && (this.dirty || now - this.scoredAt > RESCORE_MS)) {
         this.dirty = false;
         this.scoredAt = now;
-        const grade = gradeBar(this.flow.bars[this.index]!, this.relative(this.slot), this.cfg.bpm, this.cfg.grade, pos - this.cfg.latencyMs - this.starts[this.slot]!);
+        const grade = gradeBar(this.flow.bars[this.index]!, this.relative(this.slot), this.cfg.bpm, this.cfg.grade, pos - this.cfg.latencyMs - this.at(this.slot));
         this.state.results[this.index] = grade.results;
         this.state.extras[this.index] = grade.extras;
         this.emit();
       }
-      const into = pos - this.starts[this.slot]!;
+      const into = pos - this.at(this.slot);
       const here = this.slotMs(this.slot);
       const ticks = barLen(this.flow.bars[this.index]!);
       // The bar is judged a moment after it ends; meanwhile the playhead already moves on.
-      const last = this.index + 1 >= this.flow.bars.length;
+      const n = this.flow.bars.length;
+      const last = this.index + 1 >= n && !this.loop;
+      const next = (this.index + 1) % n;
       if (into < here) this.onFrame(this.index, (into / here) * ticks);
       else if (last) this.onFrame(this.index, ticks);
-      else this.onFrame(this.index + 1, ((into - here) / this.slotMs(this.slot + 1)) * barLen(this.flow.bars[this.index + 1]!));
+      else this.onFrame(next, ((into - here) / this.slotMs(this.slot + 1)) * barLen(this.flow.bars[next]!));
     }
     this.raf = requestAnimationFrame(this.frame);
   };
 
   /** Hits that may belong to a slot, with times measured from its start. */
   private relative(slot: number): Hit[] {
-    const start = this.starts[slot]!;
+    const start = this.at(slot);
     const from = start - CLAIM_MS;
-    const to = this.starts[slot + 1]! + CLAIM_MS;
+    const to = this.at(slot + 1) + CLAIM_MS;
     return this.hits.filter((h) => !this.claimed.has(h.id!) && h.time >= from && h.time < to).map((h) => ({ ...h, time: h.time - start }));
   }
 
@@ -284,6 +328,8 @@ export class Runner {
       // An extra hit counts against the lesson's accuracy, though not against any one skill.
       this.strokes += grade.extras.length;
       tally(grade.results, this.tallies);
+      this.barPlays[this.index]!++;
+      if (passed) this.barClean[this.index]!++;
       this.take.push({ ...takeBar(bar, grade), ...this.cfg.picks?.[this.index] });
       this.state.results[this.index] = grade.results;
       this.state.extras[this.index] = grade.extras;
@@ -293,10 +339,25 @@ export class Runner {
     this.state.bars = this.flow.bars;
     this.state.status = [...this.flow.status];
     this.state.failedAttempts = this.flow.failedAttempts;
-    if (this.flow.finished) {
+    if (this.flow.finished && this.loop) {
+      // Round again with no break: the clock and the clicks carry on, and only the marks start afresh.
+      this.flow.pointer = 0;
+      this.flow.finished = false;
+      this.flow.status.fill('todo');
+      this.state.status = [...this.flow.status];
+      this.state.results = {};
+      this.state.extras = {};
+      this.state.pass++;
+    } else if (this.flow.finished) {
       this.state.pointer = was;
       this.finish();
       return;
+    }
+    // Hits that no later bar can claim are not kept, so a long loop stays light.
+    if (this.hits.length > 400) {
+      const keep = this.at(this.slot + 1) - CLAIM_MS * 2;
+      this.hits = this.hits.filter((h) => h.time >= keep);
+      this.claimed = new Set([...this.claimed].filter((id) => this.hits.some((h) => h.id === id)));
     }
     this.index = this.flow.pointer;
     delete this.state.results[this.index];
@@ -313,11 +374,16 @@ export class Runner {
     this.state.count = null;
     this.onFrame(this.index, null);
     this.emit();
-    this.onDone({
+    this.onDone(this.summary((this.at(this.slot + 1) + this.countBeats * this.clickMs) / 1000));
+  }
+
+  /** How it went so far, over every bar judged and every pass. */
+  private summary(seconds: number): LessonSummary {
+    return {
       bpm: this.cfg.bpm,
       bars: this.flow.bars.length,
       failedAttempts: this.flow.failedAttempts,
-      hits: this.hits.length,
+      hits: this.hitCount,
       strokes: this.strokes,
       accurate: this.accurate,
       accuracy: this.strokes ? this.accurate / this.strokes : 0,
@@ -327,8 +393,10 @@ export class Runner {
       tallies: this.tallies,
       take: this.take,
       raw: this.raw,
-      seconds: (this.starts[this.slot + 1]! + this.countBeats * this.clickMs) / 1000,
-    });
+      seconds,
+      barPlays: [...this.barPlays],
+      barClean: [...this.barClean],
+    };
   }
 }
 

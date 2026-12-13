@@ -16,7 +16,6 @@ import { useMidi } from './useMidi.ts';
 
 interface Finished {
   summary: LessonSummary;
-  status: BarStatus[];
   order: Played[];
 }
 
@@ -170,6 +169,8 @@ function Player({ song }: { song: Listed }) {
   const runner = useRef<Runner | null>(null);
   const starting = useRef(false);
   const endedAt = useRef(-Infinity);
+  /** The bars of the run in progress, if it is one that is graded. */
+  const ran = useRef<Played[] | null>(null);
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
   const reveal = useRef<((bar: number) => void) | null>(null);
   const anchor = useRef(0);
@@ -216,7 +217,18 @@ function Player({ song }: { song: Listed }) {
     audio.setVolumes(s.clickVolume, s.drumVolume);
     const grade = { toleranceMs: toleranceAt(s.toleranceMs, quarters), ghostMax: s.ghostMax, accentMin: s.accentMin, mergeHats: s.mergeHats };
     const played = all.slice(from, to + 1);
-    const r = new Runner({ bpm: quarters, clickTicks: song.song.time.beat, units: [played.map((p) => p.bar)], demo, grade, latencyMs: s.latencyMs });
+    const r = new Runner({
+      bpm: quarters,
+      clickTicks: song.song.time.beat,
+      units: [played.map((p) => p.bar)],
+      demo,
+      // Listening is not a try, so it starts straight away.
+      countIn: !demo,
+      // A loop goes round again on the same clock, with no count-in and no gap, until Loop is turned off.
+      loop: looping.current,
+      grade,
+      latencyMs: s.latencyMs,
+    });
     runner.current = r;
     r.onChange = () => setSnap(r.state);
     // The runner counts from the first bar played; the staff shows the whole song.
@@ -227,10 +239,9 @@ function Player({ song }: { song: Listed }) {
       setSnap(r.state);
       if (demo) return;
       recordPracticeTime(summary.seconds);
-      setDone({ summary, status: [...r.state.status], order: played });
-      // Looping is practice: go round again straight away.
-      if (looping.current) queueMicrotask(() => void begin(false));
+      setDone({ summary, order: played });
     };
+    ran.current = demo ? null : played;
     setDone(null);
     setSnap(r.state);
     reveal.current?.(from);
@@ -240,14 +251,24 @@ function Player({ song }: { song: Listed }) {
   const stop = () => {
     const r = runner.current;
     if (!r) return;
-    const { seconds, played } = r.stop();
+    const { seconds, played, summary } = r.stop();
     runner.current = null;
     endedAt.current = performance.now();
     setSnap(null);
     setLoop(false);
     // Stopping early still counts what was played; listening first does not.
     if (played) recordPracticeTime(seconds);
+    // The results are everything judged so far, over every pass.
+    if (ran.current && summary.barPlays.some((n) => n > 0)) setDone({ summary, order: ran.current });
   };
+
+  // When a run ends for good, the results are at the bottom: scroll to them. A loop carries straight on instead.
+  const scoreAt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!done || looping.current) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scoreAt.current?.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
+  }, [done]);
 
   const act = useRef({ begin, stop });
   act.current = { begin, stop };
@@ -342,7 +363,10 @@ function Player({ song }: { song: Listed }) {
           <Step label={t('Tempo')} value={bpm} min={MIN_BPM} max={MAX_BPM} step={5} disabled={running} onChange={setTempo} />
           <span class="song-count" title={unit === 'quarter' ? t('Counted in quarter notes, as the song is written') : t('Counted in eighth notes, as the song is written')}>BPM</span>
         </div>
-        <button type="button" class="song-loop" aria-pressed={loop} onClick={() => setLoop(!loop)}>
+        <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
+            setLoop(!loop);
+            if (runner.current) runner.current.loop = !loop;
+          }}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4" /></svg>
           {t('Loop')}
         </button>
@@ -364,7 +388,6 @@ function Player({ song }: { song: Listed }) {
         reveal={reveal}
         follow={running}
       />
-      {snap?.phase === 'countin' && snap.count !== null && <div class="count-in" aria-live="assertive">{snap.count}</div>}
 
       {!running ? (
         <div class="idle">
@@ -377,32 +400,43 @@ function Player({ song }: { song: Listed }) {
         </div>
       ) : (
         <div class="running">
-          <span>
-            {t('Bar {n}', { n: from + Math.min(snap!.pointer + 1, snap!.bars.length) })}
-            {here ? ` · ${sectionName(here)}` : ''}
+          {/* The count sits in the bar that follows the page, so it can be seen wherever the staff is scrolled to. */}
+          <span class="song-now">
+            {snap!.phase === 'countin' && snap!.count !== null && snap!.count >= 1 && <b class="song-count-in" aria-live="assertive">{snap!.count}</b>}
+            <span>
+              {t('Bar {n}', { n: from + Math.min(snap!.pointer + 1, snap!.bars.length) })}
+              {here ? ` · ${sectionName(here)}` : ''}
+            </span>
           </span>
           <button type="button" class="link" onClick={stop}>{t('Stop (Esc)')}</button>
         </div>
       )}
       {blocked && <p class="notice">{t('Your browser blocked the sound. Click Start with the mouse once to allow it.')}</p>}
 
-      {done && !running && <Score done={done} song={song} />}
+      {done && !running && (
+        <div ref={scoreAt}>
+          <Score done={done} song={song} />
+        </div>
+      )}
     </section>
   );
 }
 
 function Score({ done, song }: { done: Finished; song: Listed }) {
-  const { summary, status, order } = done;
-  const clean = status.filter((s) => s === 'pass').length;
+  const { summary, order } = done;
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+  const clean = sum(summary.barClean);
+  const total = sum(summary.barPlays);
   const offset = summary.meanOffset;
   const rows = song.song.sections.flatMap((s, i) => {
     const idx = order.flatMap((p, k) => (p.section === i ? [k] : []));
-    return idx.length ? [{ name: s.name, clean: idx.filter((k) => status[k] === 'pass').length, total: idx.length }] : [];
+    const played = sum(idx.map((k) => summary.barPlays[k]!));
+    return played ? [{ name: s.name, clean: sum(idx.map((k) => summary.barClean[k]!)), total: played }] : [];
   });
   return (
     <div class="song-score" aria-live="polite">
       <p class="song-total">
-        {rich('{pct} accurate · {clean} of {total} bars clean', { pct: <strong>{Math.round(summary.accuracy * 100)}%</strong>, clean, total: status.length })}
+        {rich('{pct} accurate · {clean} of {total} bars clean', { pct: <strong>{Math.round(summary.accuracy * 100)}%</strong>, clean, total })}
         {offset !== null && Math.abs(offset) >= 3 ? ` · ${t(offset > 0 ? '{ms} ms late on average' : '{ms} ms early on average', { ms: Math.round(Math.abs(offset)) })}` : ''}
       </p>
       {rows.length > 1 && (

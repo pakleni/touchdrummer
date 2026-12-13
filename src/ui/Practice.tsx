@@ -152,6 +152,8 @@ export function Practice() {
       units: lesson.units,
       picks: lesson.picks,
       demo,
+      // Listening is not a try, so it starts straight away.
+      countIn: !demo,
       grade,
       latencyMs: s.latencyMs,
     });
