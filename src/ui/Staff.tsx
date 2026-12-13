@@ -56,7 +56,7 @@ interface Geometry {
   height: number;
   scale: number;
   /** `len` is the bar's length in ticks and `beat` the ticks between beats. */
-  bars: { index: number; x: number; w: number; row: number; len: number; beat: number; anchors: { tick: number; x: number }[] }[];
+  bars: { index: number; x: number; w: number; row: number; len: number; beat: number; pulse: number; anchors: { tick: number; x: number }[] }[];
   markers: { key: string; x: number; y: number }[];
   /** Extra height above each line, for part names. */
   gap: number;
@@ -186,7 +186,7 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
       const ys = note.getYs();
       chord.forEach((n, i) => geometry.markers.push({ key: `${index}:${n.tick}:${n.inst}`, x: note.getAbsoluteX() + 5, y: ys[i]! }));
     }
-    geometry.bars.push({ index, x, w, row, len: sig.len, beat: sig.pulse, anchors });
+    geometry.bars.push({ index, x, w, row, len: sig.len, beat: sig.beat, pulse: sig.pulse, anchors });
   });
   // A bar ends where the next one's first symbol is, so the playhead crosses the barline without
   // slowing down. At the end of a line it carries on at the bar's own pace, up to the barline.
@@ -333,11 +333,12 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
       el.setAttribute('x2', String(x));
       el.setAttribute('y1', String(top - 20));
       el.setAttribute('y2', String(top + 70));
-      // The first fifth of every beat, the first one brighter.
-      const on = tick % b.beat < b.beat * 0.2;
+      // The first fifth of every click, the first of the bar brightest. In 6/8 the start of each group of three is a little brighter than the clicks between.
+      const on = tick < b.len && tick % b.beat < b.beat * 0.2;
       lit.style.display = on ? '' : 'none';
       if (!on) return;
       lit.classList.toggle('downbeat', tick < b.beat);
+      lit.classList.toggle('pulse', b.pulse > b.beat && tick >= b.beat && tick % b.pulse < b.beat);
       lit.setAttribute('x', String(b.x));
       lit.setAttribute('y', String(top - 16));
       lit.setAttribute('width', String(b.w));

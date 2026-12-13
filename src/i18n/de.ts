@@ -345,8 +345,6 @@ export const de: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Klicke auf einen Takt im Notensystem, um nur diesen zu üben. Mit Umschalt-Klick auf einen weiteren nimmst du alles dazwischen mit.',
   'Bars {a} to {b}.': 'Takte {a} bis {b}.',
   'Bar {n}.': 'Takt {n}.',
-  'Hit {start} (or press Enter).': 'Drücke {start} (oder Enter).',
-  'Listen first': 'Erst anhören',
   'Play again': 'Nochmal spielen',
   '{name}, time {n} of {m}': '{name}, {n}. von {m} Durchgängen',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} genau · {clean} von {total} Takten sauber',

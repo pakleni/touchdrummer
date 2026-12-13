@@ -359,8 +359,6 @@ export const en = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.',
   'Bars {a} to {b}.': 'Bars {a} to {b}.',
   'Bar {n}.': 'Bar {n}.',
-  'Hit {start} (or press Enter).': 'Hit {start} (or press Enter).',
-  'Listen first': 'Listen first',
   'Play again': 'Play again',
   '{name}, time {n} of {m}': '{name}, time {n} of {m}',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} accurate · {clean} of {total} bars clean',

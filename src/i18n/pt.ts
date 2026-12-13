@@ -344,8 +344,6 @@ export const pt: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Clica num compasso da pauta para treinar só esse. Com Shift+clique noutro, incluis tudo o que fica entre os dois.',
   'Bars {a} to {b}.': 'Compassos {a} a {b}.',
   'Bar {n}.': 'Compasso {n}.',
-  'Hit {start} (or press Enter).': 'Carrega em {start} (ou Enter).',
-  'Listen first': 'Ouvir antes',
   'Play again': 'Tocar outra vez',
   '{name}, time {n} of {m}': '{name}, vez {n} de {m}',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} de precisão · {clean} de {total} compassos limpos',

@@ -354,8 +354,6 @@ export const ru: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Нажми на такт на нотоносце, чтобы поработать только над ним. Shift+клик по другому берёт всё, что между ними.',
   'Bars {a} to {b}.': 'Такты с {a} по {b}.',
   'Bar {n}.': 'Такт {n}.',
-  'Hit {start} (or press Enter).': 'Нажми {start} (или Enter).',
-  'Listen first': 'Сначала послушать',
   'Play again': 'Сыграть ещё раз',
   '{name}, time {n} of {m}': '{name}, проход {n} из {m}',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} точность · чисто {clean} из {total} тактов',

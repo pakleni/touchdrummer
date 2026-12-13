@@ -343,8 +343,6 @@ export const ar: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'انقر على مازورة في المدرج الموسيقي لتتمرّن عليها وحدها. انقر مع Shift على مازورة أخرى لتشمل كل ما بينهما.',
   'Bars {a} to {b}.': 'المازورات من {a} إلى {b}.',
   'Bar {n}.': 'المازورة {n}.',
-  'Hit {start} (or press Enter).': 'اضغط {start} (أو Enter).',
-  'Listen first': 'استمع أولًا',
   'Play again': 'أعد العزف',
   '{name}, time {n} of {m}': '{name}، المرة {n} من {m}',
   '{pct} accurate · {clean} of {total} bars clean': 'الدقة {pct} · {clean} من {total} مازورات نظيفة',

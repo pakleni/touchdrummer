@@ -352,8 +352,6 @@ export const sr: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Klikni na takt na notnom sistemu da vežbaš samo njega. Shift+klik na drugi uzima sve između.',
   'Bars {a} to {b}.': 'Taktovi {a} do {b}.',
   'Bar {n}.': 'Takt {n}.',
-  'Hit {start} (or press Enter).': 'Pritisni {start} (ili Enter).',
-  'Listen first': 'Prvo poslušaj',
   'Play again': 'Sviraj ponovo',
   '{name}, time {n} of {m}': '{name}, prolaz {n} od {m}',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} tačnosti · {clean} od {total} taktova čisto',

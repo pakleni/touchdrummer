@@ -336,8 +336,6 @@ export const zh: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': '点击五线谱上的某个小节，只练这一小节。按住 Shift 再点另一个，就会包含两者之间的全部。',
   'Bars {a} to {b}.': '第 {a} 到 {b} 小节。',
   'Bar {n}.': '第 {n} 小节。',
-  'Hit {start} (or press Enter).': '点击{start}（或按 Enter）。',
-  'Listen first': '先听一遍',
   'Play again': '再来一次',
   '{name}, time {n} of {m}': '{name}，第 {n} 遍，共 {m} 遍',
   '{pct} accurate · {clean} of {total} bars clean': '准确率 {pct} · {total} 个小节中 {clean} 个完全正确',

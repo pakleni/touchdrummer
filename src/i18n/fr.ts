@@ -343,8 +343,6 @@ export const fr: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Clique sur une mesure de la portée pour travailler seulement celle-ci. Maj+clic sur une autre pour prendre tout ce qui est entre les deux.',
   'Bars {a} to {b}.': 'Mesures {a} à {b}.',
   'Bar {n}.': 'Mesure {n}.',
-  'Hit {start} (or press Enter).': 'Appuie sur {start} (ou Entrée).',
-  'Listen first': 'Écouter d’abord',
   'Play again': 'Rejouer',
   '{name}, time {n} of {m}': '{name}, passage {n} sur {m}',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} de précision · {clean} mesures propres sur {total}',

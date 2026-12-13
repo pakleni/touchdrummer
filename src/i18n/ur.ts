@@ -337,8 +337,6 @@ export const ur: Dict = {
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'صرف ایک بار کی مشق کے لیے سٹاف پر اس بار پر کلک کریں۔ بیچ کا سب کچھ لینے کے لیے دوسرے بار پر Shift-کلک کریں۔',
   'Bars {a} to {b}.': 'بار {a} سے {b} تک۔',
   'Bar {n}.': 'بار {n}۔',
-  'Hit {start} (or press Enter).': '{start} دبائیں (یا Enter)۔',
-  'Listen first': 'پہلے سنیں',
   'Play again': 'دوبارہ بجائیں',
   '{name}, time {n} of {m}': '{name}، {m} میں سے {n} بار',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} درست · {total} میں سے {clean} بار صاف',

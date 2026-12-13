@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts';
 import { type BarStatus } from '../core/flow.ts';
-import { PPQ } from '../core/music.ts';
+import { INSTRUMENT_NAMES, PPQ } from '../core/music.ts';
 import { MAX_BPM, MIN_BPM, toleranceAt } from '../core/progress.ts';
 import { EXAMPLES, type Played, playOrder, TEMPLATE } from '../core/song.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
-import { rich, t, tn } from '../i18n/index.ts';
-import { recordPracticeTime, store } from '../store.ts';
+import { rich, t, tn, tx } from '../i18n/index.ts';
+import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
+import { recordPracticeTime, store, useStore } from '../store.ts';
 import { Staff } from './Staff.tsx';
+import { useMidi } from './useMidi.ts';
 
 /** Demo of song mode: bring your own song as a file, play it through, loop a section. It never touches skill progress. */
 
@@ -19,6 +21,9 @@ interface Finished {
 }
 
 const GUIDE = 'https://github.com/pakleni/touchdrummer/blob/main/docs/song-format.md';
+
+/** After a run ends, pad hits are ignored for a moment, so the last notes don't start the next run. */
+const PAD_GUARD_MS = 1500;
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'song';
 
@@ -148,6 +153,11 @@ function Step(props: { label: string; value: number; min: number; max: number; s
 }
 
 function Player({ song }: { song: Listed }) {
+  const midi = useMidi();
+  const kit = kitsInUse(midi).length > 0;
+  const { settings } = useStore();
+  /** What to hit: the pad's name with a kit, its key on the keyboard without one. */
+  const padName = (i: typeof settings.padRetry) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const all = useMemo(() => playOrder(song.song), [song.id]);
   const bars = useMemo(() => all.map((p) => p.bar), [all]);
   /** The bars to play, first and last, counted from 0 over the whole song with its repeats. */
@@ -159,6 +169,7 @@ function Player({ song }: { song: Listed }) {
   const [blocked, setBlocked] = useState(false);
   const runner = useRef<Runner | null>(null);
   const starting = useRef(false);
+  const endedAt = useRef(-Infinity);
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
   const reveal = useRef<((bar: number) => void) | null>(null);
   const anchor = useRef(0);
@@ -212,6 +223,7 @@ function Player({ song }: { song: Listed }) {
     r.onFrame = (bar, tick) => playhead.current?.(bar + from, tick);
     r.onDone = (summary) => {
       runner.current = null;
+      endedAt.current = performance.now();
       setSnap(r.state);
       if (demo) return;
       recordPracticeTime(summary.seconds);
@@ -230,6 +242,7 @@ function Player({ song }: { song: Listed }) {
     if (!r) return;
     const { seconds, played } = r.stop();
     runner.current = null;
+    endedAt.current = performance.now();
     setSnap(null);
     setLoop(false);
     // Stopping early still counts what was played; listening first does not.
@@ -238,6 +251,20 @@ function Player({ song }: { song: Listed }) {
 
   const act = useRef({ begin, stop });
   act.current = { begin, stop };
+
+  // The drums start it, as on the Practice page: the pad for listening listens, the next and retry pads start.
+  useEffect(
+    () =>
+      padHits.on((h) => {
+        const s = store.get().settings;
+        if (!h.inst || runner.current || starting.current) return;
+        if (performance.now() - endedAt.current < PAD_GUARD_MS) return;
+        if (s.calibration === 'none' && kit) return;
+        if (h.inst === s.padListen) void act.current.begin(true);
+        else if (h.inst === s.padNext || h.inst === s.padRetry) void act.current.begin(false);
+      }),
+    [kit],
+  );
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -343,8 +370,8 @@ function Player({ song }: { song: Listed }) {
         <div class="idle">
           <p>
             {to > from ? t('Bars {a} to {b}.', { a: from + 1, b: to + 1 }) : t('Bar {n}.', { n: from + 1 })}{' '}
-            {rich('Hit {start} (or press Enter).', { start: <strong>{t('Start')}</strong> })}{' '}
-            <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first')}</button>
+            {rich(kit ? 'Hit {pad} to start.' : 'Hit {pad} to start (or press Enter).', { pad: <strong>{padName(settings.padNext)}</strong> })}{' '}
+            <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first ({pad})', { pad: padName(settings.padListen) })}</button>
           </p>
           <button type="button" class="primary" onClick={() => void begin(false)}>{done ? t('Play again') : t('Start')}</button>
         </div>

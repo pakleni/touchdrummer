@@ -258,6 +258,7 @@ body[data-playing] .metrics { opacity: 0.35; transition: opacity 0.3s; }
 .staff-overlay .mark.miss, .staff-overlay .mark.wrong { stroke: var(--miss); stroke-dasharray: 3 2; }
 .staff-overlay .mark.extra { stroke: var(--miss); stroke-linecap: round; }
 .staff-overlay .beat-flash { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
+.staff-overlay .beat-flash.pulse { fill: color-mix(in srgb, var(--accent) 25%, transparent); }
 .staff-overlay .beat-flash.downbeat { fill: color-mix(in srgb, var(--accent) 32%, transparent); }
 .staff-overlay .playhead { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
 .count-in { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9rem; font-weight: 800; letter-spacing: -0.06em; font-stretch: 85%; color: var(--accent); background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: 12px; pointer-events: none; }
