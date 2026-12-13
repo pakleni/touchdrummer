@@ -104,6 +104,7 @@ export const hi: Dict = {
   '{ms} ms late': '{ms} ms देर से',
   '{ms} ms early': '{ms} ms जल्दी',
   'bars with mistakes': 'बार में ग़लतियाँ',
+  'bars with mistakes|one': 'बार में ग़लती',
   'bars at {bpm} BPM': 'बार, {bpm} BPM पर',
   'Unlocked:': 'खुला:',
   'Mastered:': 'महारत हासिल:',
