@@ -113,7 +113,7 @@ export function Stats() {
   const series = history.flatMap((h) => {
     if (chart === 'all') return [{ at: h.at, value: Math.round(h.accuracy * 100) }];
     const e = h.elements[chart];
-    return e && e.n ? [{ at: h.at, value: Math.round((e.ok / e.n) * 100) }] : [];
+    return e?.n ? [{ at: h.at, value: Math.round((e.ok / e.n) * 100) }] : [];
   });
 
   return (

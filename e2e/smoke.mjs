@@ -79,7 +79,7 @@ async function newPage(options = {}, init = fakeKit) {
   return page;
 }
 
-const hitPad = (page, name) => page.evaluate(([n, note]) => window.__send(note, 90, performance.now()), [name, PAD[name]]);
+const hitPad = (page, name) => page.evaluate(([, note]) => window.__send(note, 90, performance.now()), [name, PAD[name]]);
 const readPlan = (page) =>
   page.locator('[data-testid="plan"] li').evaluateAll((items) =>
     items.map((li) => [...li.querySelectorAll('span')].map((s) => ({ tick: +s.dataset.tick, inst: s.dataset.inst, dyn: s.dataset.dyn, grace: +s.dataset.grace }))),
@@ -145,7 +145,7 @@ async function play(page, { start, bpm, slots, skip = {}, late = 0, shot, stray 
   }
   await page.getByTestId('results').waitFor({ timeout: 120_000 });
   const text = (id) => page.getByTestId(id).textContent();
-  return { plan, accuracy: parseInt(await text('accuracy')), mistakes: Number(await text('mistakes')) };
+  return { plan, accuracy: parseInt(await text('accuracy'), 10), mistakes: Number(await text('mistakes')) };
 }
 
 try {
@@ -274,7 +274,7 @@ try {
   // A recording that can't be put away stays with its lesson, and a browser that never answers doesn't stop the app.
   const failing = await newPage();
   await failing.context().addInitScript(() => {
-    IDBObjectStore.prototype.put = function () {
+    IDBObjectStore.prototype.put = () => {
       throw new DOMException('full', 'QuotaExceededError');
     };
   });
