@@ -63,23 +63,27 @@ const recordings = async (page) => {
   );
 };
 
-/** Every anonymous count the app sent. */
+/** Every anonymous count the app sent, from any page. Each page also keeps its own list, as `page.counted`. */
 const counted = [];
 async function newPage(options = {}, init = fakeKit) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
   await context.addInitScript(init);
+  const mine = [];
   await context.route('**/api/event', (route) => {
-    counted.push(...JSON.parse(route.request().postData()).events);
+    const events = JSON.parse(route.request().postData()).events;
+    counted.push(...events);
+    mine.push(...events);
     return route.fulfill({ status: 204 });
   });
   const page = await context.newPage();
+  page.counted = mine;
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && errors.push(m.text()));
   page.on('dialog', (d) => d.accept());
   return page;
 }
 
-const hitPad = (page, name) => page.evaluate(([n, note]) => window.__send(note, 90, performance.now()), [name, PAD[name]]);
+const hitPad = (page, name) => page.evaluate(([, note]) => window.__send(note, 90, performance.now()), [name, PAD[name]]);
 const readPlan = (page) =>
   page.locator('[data-testid="plan"] li').evaluateAll((items) =>
     items.map((li) => [...li.querySelectorAll('span')].map((s) => ({ tick: +s.dataset.tick, inst: s.dataset.inst, dyn: s.dataset.dyn, grace: +s.dataset.grace }))),
@@ -145,653 +149,739 @@ async function play(page, { start, bpm, slots, skip = {}, late = 0, shot, stray 
   }
   await page.getByTestId('results').waitFor({ timeout: 120_000 });
   const text = (id) => page.getByTestId(id).textContent();
-  return { plan, accuracy: parseInt(await text('accuracy')), mistakes: Number(await text('mistakes')) };
+  return { plan, accuracy: parseInt(await text('accuracy'), 10), mistakes: Number(await text('mistakes')) };
 }
 
-try {
-  // ---- First visit with a kit: one-time timing check, then practice -------------------------
-  const page = await newPage();
-  await page.goto(url);
-  await page.getByRole('heading', { name: 'One quick timing check' }).waitFor();
-  await page.screenshot({ path: SHOTS + '01-timing-check.png', fullPage: true });
-  await page.getByRole('button', { name: 'Skip for now' }).click();
-  await page.getByTestId('staff').locator('svg').first().waitFor();
-  await page.waitForTimeout(600);
-  assert.equal((await saved(page)).settings.calibration, 'skipped');
-  await page.screenshot({ path: SHOTS + '02-ready.png', fullPage: true });
-  assert.deepEqual([...new Set((await readPlan(page)).flat().map((n) => n.inst))].sort(), ['hihat', 'kick', 'snare']);
-  step('first visit: timing check can be skipped, and the first lesson uses only hi-hat, kick and snare');
 
-  await setTempo(page, 150);
-  assert.equal((await saved(page)).progress.tempo, 150);
-  await page.evaluate(() => window.__send(99, 90, performance.now()));
-  assert.match(await page.getByTestId('unmapped').textContent(), /99/, 'a hit on an unassigned note is reported');
-  await page.evaluate(() => window.__send(99, 90, performance.now()));
-  assert.equal(await page.getByTestId('unmapped').count(), 1, 'once for each note');
-  // Dragging a slider saves once it settles, not on every move.
-  await page.goto(url + '#settings');
-  const writes = await page.evaluate(async () => {
-    let n = 0;
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (...args) {
-      if (args[0] === 'touch-drummer') n++;
-      return original.apply(this, args);
-    };
-    const slider = document.querySelector('input[type=range]');
-    const was = slider.value;
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    for (const v of [slider.min, slider.max, slider.min, was]) {
-      set.call(slider, v);
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    await new Promise((done) => setTimeout(done, 700));
-    Storage.prototype.setItem = original;
-    return n;
-  });
-  assert.equal(writes, 1, 'four slider moves, one save');
-  await page.goto(url + '#practice');
-  await page.getByTestId('staff').locator('svg').first().waitFor();
+/** The scenarios are independent, so they run side by side; each opens its own pages. */
+const scenarios = [];
+const scenario = (name, fn) => scenarios.push({ name, fn });
+const JOBS = Number(process.env.E2E_JOBS) || 4;
 
-  // ---- Lesson 1: start with the kick pad, play it cleanly ---------------------------------
-  const one = await play(page, { start: () => hitPad(page, 'kick'), bpm: 150, shot: '03-playing.png', stray: true });
-  assert.equal(one.plan.length, 8);
-  assert.equal(one.accuracy, 100);
-  assert.equal(await page.getByTestId('unmapped').count(), 1, 'the notice stays for a hit during the lesson, which is not graded');
-  assert.equal(one.mistakes, 0);
-  await page.screenshot({ path: SHOTS + '04-results.png', fullPage: true });
-  const afterOne = await saved(page);
-  assert.equal(afterOne.progress.history.length, 1);
-  assert.equal(afterOne.progress.tempo, 150, 'the tempo is only ever set by the player');
-  const [record] = afterOne.progress.history;
-  assert.deepEqual([record.replay, record.input, record.open], [false, 'kit', ['hat8', 'kick13', 'snare24']]);
-  assert.ok(record.focus && record.version && Math.abs(record.grading.toleranceMs - 100 / 3) < 0.01, JSON.stringify(record.grading));
-  assert.equal(record.take, undefined, 'the recordings are kept apart from the save');
-  const [[at, { take, raw }], ...others] = await recordings(page);
-  assert.deepEqual([at, take.length, others.length], [record.at, 8, 0]);
-  assert.ok(raw.length >= 8 && raw.every((h) => h.length >= 4 && typeof h[0] === 'number'), 'every hit was kept as it arrived');
-  assert.ok(raw.some((h) => h[1] === 99 && h[2] === null), 'including the one on the unassigned note');
-  assert.ok(take.every((bar) => bar.source && bar.why && bar.target && bar.strokes.every((s) => s[3] !== null)), 'every stroke was recorded as played');
-  step(`lesson 1 played from a kick hit: 8 bars, ${one.accuracy}% accurate`);
-  {
-    const seen = (event) => counted.filter((c) => c.event === event);
-    assert.ok(seen('app_open').some((c) => c.detail === 'en'), 'opening the app is counted, under its language');
-    const finished = seen('lesson_finished');
-    assert.equal(finished.length >= 1, true, 'a finished lesson is counted');
-    assert.equal(finished[0].detail, 'kit');
-    assert.ok(finished[0].value > 0 && Number.isInteger(finished[0].value), 'with the seconds it took');
-    assert.match(seen('lesson_accuracy')[0].detail, /^(0-49|50-69|70-89|90-100)$/);
-    assert.match(seen('lesson_tempo')[0].detail, /^(<70|70-99|100-129|130\+)$/);
-    for (const c of counted) assert.deepEqual(Object.keys(c).filter((k) => !['event', 'detail', 'value'].includes(k)), [], 'nothing but a name, a detail and a number is sent');
-  }
-  step('opening the app and finishing a lesson are counted anonymously');
+// The first lesson, played from a kick hit, and everything that builds on the progress it leaves behind.
+  scenario('lessons', async () => {
+    // ---- First visit with a kit: one-time timing check, then practice -------------------------
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByRole('heading', { name: 'One quick timing check' }).waitFor();
+    await page.screenshot({ path: SHOTS + '01-timing-check.png', fullPage: true });
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+    await page.waitForTimeout(600);
+    assert.equal((await saved(page)).settings.calibration, 'skipped');
+    await page.screenshot({ path: SHOTS + '02-ready.png', fullPage: true });
+    assert.deepEqual([...new Set((await readPlan(page)).flat().map((n) => n.inst))].sort(), ['hihat', 'kick', 'snare']);
+    step('first visit: timing check can be skipped, and the first lesson uses only hi-hat, kick and snare');
 
-  // A browser that says Do Not Track is not counted at all.
-  {
-    const before = counted.length;
-    const dnt = await newPage({}, noKit);
-    await dnt.addInitScript(() => Object.defineProperty(navigator, 'doNotTrack', { value: '1' }));
-    await dnt.goto(url + '#practice');
-    await dnt.getByRole('button', { name: 'Start' }).waitFor();
-    await dnt.waitForTimeout(500);
-    assert.equal(counted.length, before, 'Do Not Track sends nothing');
-    const gpc = await newPage({}, noKit);
-    await gpc.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', { value: true }));
-    await gpc.goto(url + '#practice');
-    await gpc.getByRole('button', { name: 'Start' }).waitFor();
-    await gpc.waitForTimeout(500);
-    assert.equal(counted.length, before, 'Global Privacy Control sends nothing');
-    await dnt.context().close();
-    await gpc.context().close();
-  }
-  step('Do Not Track and Global Privacy Control are respected');
-
-
-  // The recordings go into an export, and come back from an import.
-  await page.goto(url + '#settings');
-  await page.getByText('Your data').click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
-  const file = await download.path();
-  assert.equal(JSON.parse(readFileSync(file, 'utf8')).progress.history[0].take.length, 8, 'the export has the recordings in their lessons');
-  await page.getByRole('button', { name: 'Reset progress' }).click();
-  assert.deepEqual(await recordings(page), [], 'resetting clears them');
-  await page.locator('input[type=file]').setInputFiles(file);
-  assert.deepEqual((await recordings(page)).map(([key, value]) => [key, value.take.length, value.raw.length > 0]), [[record.at, 8, true]], 'importing brings them back');
-  assert.equal((await saved(page)).progress.history[0].take, undefined);
-  step('recordings are kept apart from the save, exported with it and restored by an import');
-
-  // A save from before they were kept apart is moved over.
-  const moved = await newPage();
-  await moved.goto(url);
-  await moved.evaluate(() =>
-    localStorage.setItem('touch-drummer', JSON.stringify({ version: 3, progress: { history: [{ at: 5, bpm: 80, bars: 8, failed: 0, accuracy: 1, seconds: 30, elements: {}, take: [{ strokes: [] }] }] } })),
-  );
-  await moved.reload();
-  await moved.getByTestId('device').waitFor();
-  assert.equal((await saved(moved)).progress.history[0].take, undefined, 'taken out of the save');
-  assert.deepEqual((await recordings(moved)).map(([key]) => key), [5], 'and put with the other recordings');
-  step('an older save has its recordings moved out of the way');
-
-  // A recording that can't be put away stays with its lesson, and a browser that never answers doesn't stop the app.
-  const failing = await newPage();
-  await failing.context().addInitScript(() => {
-    IDBObjectStore.prototype.put = function () {
-      throw new DOMException('full', 'QuotaExceededError');
-    };
-  });
-  await failing.goto(url);
-  await failing.getByRole('button', { name: 'Skip for now' }).click();
-  await failing.getByTestId('staff').locator('svg').first().waitFor();
-  await setTempo(failing, 150);
-  await play(failing, { start: () => hitPad(failing, 'kick'), bpm: 150 });
-  const kept = (await saved(failing)).progress.history[0];
-  assert.ok(kept.take.length === 8 && kept.raw.length >= 8, 'the lesson kept its recording when it could not be stored apart');
-  errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Could not use the stroke recordings.')));
-  step('a recording that cannot be stored apart stays with its lesson');
-
-  const stuck = await newPage();
-  await stuck.context().addInitScript(() => {
-    indexedDB.open = () => ({});
-  });
-  await stuck.goto(url);
-  await stuck.getByRole('button', { name: 'Skip for now' }).waitFor({ timeout: 15_000 });
-  errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Stroke recordings will stay')));
-  step('an IndexedDB that never answers does not keep the app from starting');
-  await page.goto(url + '#practice');
-  await page.getByTestId('staff').locator('svg').first().waitFor();
-
-  // ---- Lesson 2: kick = next lesson; a missed note marks the bar and the lesson goes on ----
-  await page.waitForTimeout(1700);
-  const planBefore = JSON.stringify(one.plan);
-  const two = await play(page, {
-    start: () => hitPad(page, 'kick'),
-    bpm: 150,
-    skip: { 2: 'first' },
-  });
-  assert.equal(two.mistakes, 1, 'one bar had a mistake');
-  assert.equal(two.plan.length, 8, 'no bar was added or repeated');
-  assert.ok(two.accuracy < 100 && two.accuracy > 90, `accuracy ${two.accuracy}`);
-  assert.notEqual(JSON.stringify(two.plan), planBefore, 'next lesson is a new lesson');
-  step(`kick = next lesson; a missed note marked the bar and the lesson carried on (${two.accuracy}% accurate)`);
-
-  // ---- Lesson 3: snare = replay the same lesson; by now the first skills have enough bars ----
-  await page.waitForTimeout(1700);
-  const three = await play(page, { start: () => hitPad(page, 'snare'), bpm: 150 });
-  assert.equal(JSON.stringify(three.plan), JSON.stringify(two.plan), 'replay plays the same bars');
-  assert.equal(three.mistakes, 0);
-  assert.equal(await page.getByTestId('streak').textContent(), '1', 'lesson 2 had a mistake, lesson 3 did not');
-  assert.equal(await page.getByTestId('streak-news').count(), 0, 'a streak of one is not news');
-  await page.screenshot({ path: SHOTS + '05-unlocked.png', fullPage: true });
-  const opened = await page.evaluate(() => JSON.parse(localStorage.getItem('touch-drummer')).progress.opened);
-  assert.equal(opened['kick-and'], 150, 'mastering the first three opened kick on the "&"');
-  assert.deepEqual((await saved(page)).progress.history.map((h) => h.replay), [false, false, true]);
-  step('snare = replay; once the first skills were mastered the next one opened');
-
-  // ---- Listen: high tom plays the lesson without grading it -------------------------------
-  await page.waitForTimeout(1700);
-  const lessonsBefore = (await saved(page)).progress.history.length;
-  await hitPad(page, 'tom1');
-  await page.locator('body[data-playing]').waitFor();
-  await page.locator('body[data-playing]').waitFor({ state: 'detached', timeout: 60_000 });
-  assert.equal((await saved(page)).progress.history.length, lessonsBefore, 'listening is not recorded');
-  step('high tom = listen, and listening is not graded');
-
-  // ---- Stats: element map, manual lock, per-tempo accuracy --------------------------------
-  await page.getByRole('link', { name: 'Stats' }).click();
-  await page.getByRole('heading', { name: 'Skills at 150 BPM' }).waitFor();
-  const element = (name) => page.locator('.element', { hasText: name });
-  assert.match(await element('Kick on the "&"').textContent(), /Unlocked/);
-  assert.match(await element('Hi-hat 8ths').textContent(), /Mastered/);
-  assert.match(await element('Crash hits').textContent(), /Locked/);
-  await element('Ride').click();
-  assert.match(await element('Ride').textContent(), /Unlocked · manual/);
-  await element('Ride').click();
-  assert.match(await element('Ride').textContent(), /Locked/);
-  await page.screenshot({ path: SHOTS + '06-stats.png', fullPage: true });
-  step('stats show the element map; elements can be unlocked by hand and are marked manual');
-
-  // ---- Raising the tempo locks elements again, and the old numbers stay -------------------
-  await page.getByRole('link', { name: 'Practice' }).click();
-  await setTempo(page, 160);
-  await page.getByRole('link', { name: 'Stats' }).click();
-  await page.getByRole('combobox', { name: 'Tempo' }).selectOption('160');
-  await page.getByRole('heading', { name: 'Skills at 160 BPM' }).waitFor();
-  assert.match(await element('Kick on the "&"').textContent(), /Locked/);
-  assert.match(await element('Hi-hat 8ths').textContent(), /Unlocked/);
-  await page.getByRole('combobox', { name: 'Tempo' }).selectOption('150');
-  assert.match(await element('Hi-hat 8ths').textContent(), /Mastered/);
-  assert.match(await page.locator('table').first().textContent(), /Hi-hat 8ths/);
-  step('at 160 BPM mastered skills stay open but are judged afresh, the rest lock again, and 150 is kept');
-
-  // ---- Enter starts a lesson; a mistake doesn't add bars -------------------------------
-  await page.getByRole('link', { name: 'Settings' }).click();
-  await page.screenshot({ path: SHOTS + '07-settings.png', fullPage: true });
-  await page.getByRole('link', { name: 'Practice' }).click();
-  await setTempo(page, 150);
-  await page.getByTestId('staff').locator('svg').first().waitFor();
-  const enter = await play(page, {
-    start: async () => {
-      await page.evaluate(() => document.activeElement?.blur());
-      await page.keyboard.press('Enter');
-    },
-    bpm: 150,
-    skip: { 1: 'first' },
-  });
-  assert.equal(enter.mistakes, 1);
-  assert.match(await page.getByTestId('results').textContent(), /8\s*bars at 150 BPM/);
-  step('Enter started the lesson; a bar with a mistake was marked and the lesson stayed 8 bars');
-
-  // ---- Daily goal ----------------------------------------------------------------------
-  await page.getByRole('link', { name: 'Settings' }).click();
-  const seconds = Object.values((await saved(page)).progress.days).reduce((a, b) => a + b, 0);
-  // Four graded lessons of 8 bars at 150 BPM, 1.6 s a bar.
-  assert.ok(seconds >= 4 * 8 * 1.6, `only ${seconds} s counted`);
-  await page.getByRole('link', { name: 'Practice' }).click();
-  assert.ok((await page.locator('.daily .meter i').getAttribute('style')).includes('width'));
-  step(`daily goal counted ${Math.round(seconds)} s of playing`);
-
-  // ---- Timing check against a kit that is 40 ms behind ------------------------------------
-  const cal = await newPage();
-  await cal.goto(url);
-  await cal.getByRole('button', { name: 'Start the timing check' }).waitFor();
-  await cal.evaluate(() => (window.__waiting = true));
-  await cal.getByRole('button', { name: 'Start the timing check' }).click();
-  await cal.waitForFunction(() => window.__first && !window.__waiting);
-  await cal.waitForTimeout(1200);
-  await cal.evaluate(() => {
-    const { when, ctx } = window.__first;
-    const stamp = ctx.getOutputTimestamp();
-    const beat = 60000 / 90;
-    const origin = stamp.performanceTime + (when - stamp.contextTime) * 1000 + 4 * beat;
-    for (let i = 0; i < 20; i++) {
-      const due = origin + i * beat + 40;
-      setTimeout(() => window.__send(38, 80, due), due - performance.now());
-    }
-  });
-  const use = cal.getByRole('button', { name: /^Use -?\d+ ms$/ });
-  await use.waitFor({ timeout: 40_000 });
-  const measured = Number((await use.textContent()).match(/-?\d+/)[0]);
-  assert.ok(Math.abs(measured - 40) <= 10, `measured ${measured}`);
-  await use.click();
-  await cal.getByTestId('staff').locator('svg').first().waitFor();
-  assert.equal((await saved(cal)).settings.calibration, 'done');
-  step(`timing check measured ${measured} ms for a 40 ms delay, and then the lesson appears`);
-
-  const compensated = await play(cal, { start: () => hitPad(cal, 'kick'), bpm: (await saved(cal)).progress.tempo, late: measured });
-  assert.equal(compensated.accuracy, 100);
-  step('the measured delay is allowed for when grading');
-
-  // ---- No kit: the keyboard plays the drums -------------------------------------------------
-  const keys = await newPage({}, noKit);
-  await keys.goto(url);
-  await keys.getByTestId('staff').locator('svg').first().waitFor();
-  assert.equal(await keys.getByRole('heading', { name: 'One quick timing check' }).count(), 0, 'no timing check without a kit');
-  await keys.getByTestId('notebar').getByText('Space').first().waitFor();
-  await keys.keyboard.press('F');
-  await keys.waitForTimeout(40);
-  await keys.keyboard.press('Space');
-  await keys.locator('body[data-playing]').waitFor();
-  await keys.screenshot({ path: SHOTS + '08-keyboard-countin.png', fullPage: true });
-  await keys.keyboard.press('Escape');
-  await keys.locator('body[data-playing]').waitFor({ state: 'detached' });
-  await keys.screenshot({ path: SHOTS + '09-keyboard.png', fullPage: true });
-  step('without a kit the note bar shows the keys, and the keyboard starts and stops lessons');
-
-  // ---- Keys can be remapped -----------------------------------------------------------------
-  await keys.getByRole('link', { name: 'Settings' }).click();
-  await keys.getByText('Advanced').click();
-  const kickRow = keys.getByTestId('keys').getByRole('row', { name: /Kick/ });
-  // F moves from snare to kick, and Space, which would also click a button, can be learned.
-  for (const [row, key] of [[kickRow, 'f'], [keys.getByTestId('keys').getByRole('row', { name: /Snare/ }), 'Space']]) {
-    await row.getByRole('button', { name: 'Learn' }).click();
-    await keys.keyboard.press(key);
-  }
-  assert.equal((await saved(keys)).keyMap.KeyF, 'kick');
-  assert.equal((await saved(keys)).keyMap.Space, 'snare');
-  await kickRow.getByRole('button', { name: 'Learn' }).waitFor();
-  await keys.reload();
-  assert.equal((await saved(keys)).keyMap.KeyF, 'kick');
-  step('keyboard keys can be remapped, and the choice is kept');
-
-  // ---- Switching between two kits and the keyboard ------------------------------------------
-  const multi = await newPage({}, () => {
-    const kits = ['A', 'B'].map((n) => ({ id: n, name: `Kit ${n}`, state: 'connected', onmidimessage: null }));
-    navigator.requestMIDIAccess = async () => ({ inputs: new Map(kits.map((k) => [k.id, k])), onstatechange: null });
-    window.__from = (i) => kits[i].onmidimessage?.({ data: [0x99, 49, 90], timeStamp: performance.now() });
-  });
-  await multi.goto(`${url}#settings`);
-  const device = multi.getByTestId('device');
-    const pick = (id) => multi.locator('label.field', { hasText: 'Listen to' }).locator('select').selectOption(id);
-  const monitor = async () => multi.getByTestId('monitor').textContent();
-  await multi.getByText('Advanced').click();
-  await device.getByText('Kit A +1').waitFor();
-  await pick('B');
-  await multi.evaluate(() => window.__from(0));
-  assert.match(await monitor(), /Hit a pad/, 'the kit not chosen is ignored');
-  await multi.evaluate(() => window.__from(1));
-  await multi.getByText(/Last hit: Crash · note 49/).waitFor();
-  await device.click();
-  // The clicked choice keeps focus; the keys must play all the same.
-  await multi.keyboard.press('f');
-  await multi.getByText(/Last hit: Snare \(keyboard\)/).waitFor();
-  await multi.evaluate(() => window.__from(1));
-  await multi.waitForTimeout(100);
-  assert.match(await monitor(), /\(keyboard\)/, 'kits are ignored while the keyboard is chosen');
-  await device.click();
-  assert.equal((await saved(multi)).settings.midiInput, 'B', 'switching back returns to the kit chosen before');
-  await multi.evaluate(() => window.__from(1));
-  await multi.getByText(/note 49/).waitFor();
-  await multi.screenshot({ path: SHOTS + '13-devices-narrow.png' });
-  await multi.setViewportSize({ width: 1600, height: 900 });
-  await multi.screenshot({ path: SHOTS + '14-devices-wide.png' });
-  step('the switcher picks one kit, all kits or the keyboard');
-
-  // ---- Data saved by the first version still opens -----------------------------------------
-  const old = await newPage({}, () => {
-    navigator.requestMIDIAccess = async () => ({ inputs: new Map(), onstatechange: null });
-    localStorage.setItem('touch-drummer', JSON.stringify({ version: 1, settings: { latencyMs: 55, calibrated: true }, noteMap: { 70: 'snare' }, progress: { history: [{ at: 1 }], skills: {} } }));
-  });
-  await old.goto(url);
-  await old.getByTestId('staff').locator('svg').first().waitFor();
-  await persist(old);
-  assert.equal((await saved(old)).version, 3);
-  await old.getByRole('link', { name: 'Settings' }).click();
-  await old.getByText('✓ Corrected by').waitFor();
-  assert.match(await old.locator('main').textContent(), /55 ms/);
-  step('settings from the first version carry over; its progress is dropped');
-
-  // ---- Data saved by the second version keeps everything but the old skill measures --------
-  const v2 = await newPage({}, () => {
-    navigator.requestMIDIAccess = async () => ({ inputs: new Map(), onstatechange: null });
-    const history = [{ at: 1, bpm: 80, bars: 8, failed: 0, accuracy: 0.9, seconds: 30, elements: { hat8: { n: 30, ok: 27 } } }];
-    const elements = { hat8: { 80: { recent: [{ n: 30, ok: 27, off: 60, m: 30 }], n: 30, ok: 27 } } };
-    localStorage.setItem('touch-drummer', JSON.stringify({
-      version: 2,
-      settings: { latencyMs: 30, calibration: 'done', lessonsToMaster: 4, lessonBars: 12 },
-      noteMap: { 70: 'snare' },
-      progress: { tempo: 80, elements, overrides: { ride: 'unlocked' }, opened: { 'kick-and': 80 }, history },
-    }));
-  });
-  await v2.goto(url);
-  await v2.getByTestId('staff').locator('svg').first().waitFor();
-  await persist(v2);
-  const migrated = await saved(v2);
-  assert.equal(migrated.version, 3);
-  assert.deepEqual(migrated.progress.elements, {}, 'skill measures start fresh');
-  assert.deepEqual(migrated.progress.opened, { 'kick-and': 80 });
-  assert.deepEqual(migrated.progress.overrides, { ride: 'unlocked' });
-  assert.equal(migrated.progress.history.length, 1);
-  assert.equal(migrated.settings.lessonBars, 12);
-  assert.equal(migrated.settings.latencyMs, 30);
-  assert.equal('lessonsToMaster' in migrated.settings, false);
-  assert.equal(migrated.noteMap[70], 'snare');
-  step('a second-version save keeps settings, history and opened skills, and measures skills afresh');
-
-  // ---- Every kind of bar can be drawn -----------------------------------------------------
-  const all = await newPage({}, () => {
-    const input = { id: 'kit-1', name: 'Test Kit', state: 'connected', onmidimessage: null };
-    navigator.requestMIDIAccess = async () => ({ inputs: new Map([[input.id, input]]), onstatechange: null });
-    window.__send = (note, velocity, timeStamp) => input.onmidimessage?.({ data: [0x99, note, velocity], timeStamp });
-    const overrides = Object.fromEntries(['kick-and','crash1','snare-and','hat16','kick-ea','snare16','tom-high','tom-mid','tom-floor','fill-beat','fill-long','open','ride','ghost','accent','pedal','dkick','trip','shuffle','grace'].map((id) => [id, 'unlocked']));
-    localStorage.setItem('touch-drummer', JSON.stringify({
-      version: 2,
-      settings: { calibration: 'skipped', lessonBars: 16 },
-      noteMap: { 36: 'kick', 38: 'snare', 48: 'tom1' },
-      progress: { tempo: 240, elements: {}, overrides, history: [] },
-    }));
-  });
-  await all.goto(url);
-  await all.getByTestId('staff').locator('svg').first().waitFor();
-  {
-    const plan = await readPlan(all);
-    assert.equal(plan.length, 16);
-    await hitPad(all, 'tom1');
-    await all.locator('body[data-playing]').waitFor();
-    for (const part of ['a', 'b']) {
-      await all.waitForTimeout(4500);
-      assert.equal(await all.getByTestId('staff').locator('.notice').count(), 0, 'the notation could not be drawn');
-      await all.screenshot({ path: SHOTS + `12-all-elements-${part}.png` });
-    }
-    await all.locator('body[data-playing]').waitFor({ state: 'detached', timeout: 60_000 });
-    const kinds = new Set(plan.flat().map((n) => `${n.inst}${n.grace ? '*' : ''}${n.dyn !== 'normal' ? n.dyn : ''}`));
-    step(`16-bar lesson with every element open drew cleanly: ${[...kinds].join(' ')}`);
-  }
-
-  // ---- Dark theme and a narrow screen --------------------------------------------------------
-  const dark = await newPage({ colorScheme: 'dark', viewport: { width: 390, height: 800 } }, noKit);
-  await dark.goto(url);
-  await dark.getByTestId('staff').locator('svg').first().waitFor();
-  await dark.waitForTimeout(500);
-  await dark.screenshot({ path: SHOTS + '10-dark-narrow.png', fullPage: true });
-  assert.ok((await dark.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1, 'the page scrolls sideways on a phone');
-  assert.ok((await dark.getByTestId('staff').locator('svg').first().boundingBox()).width <= 390, 'the staff is wider than the screen');
-  await dark.setViewportSize({ width: 1280, height: 900 });
-  await dark.waitForTimeout(500);
-  await dark.screenshot({ path: SHOTS + '11-dark.png', fullPage: true });
-  step('dark theme renders');
-
-  // ---- Without IndexedDB the recordings stay in the save, and giving them up is announced --
-  const fb = await newPage();
-  await fb.context().addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true }));
-  await fb.goto(url);
-  await fb.getByRole('button', { name: 'Skip for now' }).click();
-  await fb.getByTestId('staff').locator('svg').first().waitFor();
-  await setTempo(fb, 150);
-  await play(fb, { start: () => hitPad(fb, 'kick'), bpm: 150 });
-  // When the browser has no room for the recordings they are given up, and the player is told.
-  assert.ok((await saved(fb)).progress.history[0].take, 'without IndexedDB the recordings stay with the save');
-  await fb.evaluate(() => {
-    const original = Storage.prototype.setItem;
-    window.__restoreStorage = () => (Storage.prototype.setItem = original);
-    Storage.prototype.setItem = function (key, value) {
-      if (String(value).includes('"strokes"')) throw new DOMException('full', 'QuotaExceededError');
-      return original.call(this, key, value);
-    };
-  });
-  await fb.goto(url + '#settings');
-  await fb.evaluate(() => {
-    const slider = document.querySelector('input[type=range]');
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    set.call(slider, slider.value);
-    slider.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await fb.getByRole('alert').filter({ hasText: 'ran out of space' }).waitFor();
-  const trimmed = await saved(fb);
-  assert.equal(trimmed.progress.history[0].take, undefined, 'the recordings were given up');
-  assert.equal(trimmed.progress.history.length, 1, 'but not the lesson');
-  await fb.evaluate(() => window.__restoreStorage());
-  // The app logs the refused save, as it should; that is not an error in this run.
-  errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Could not save progress.')));
-  step('without IndexedDB the recordings stay in the save, and running out of space is announced');
-
-  // ---- Optional sign-in -----------------------------------------------------------------------
-  const acct = await newPage({}, noKit);
-  const calls = [];
-  let signedIn = false;
-  await acct.route('**/api/**', (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname;
-    // The anonymous count is not an account request.
-    if (path === '/api/event') return route.fulfill({ status: 204 });
-    calls.push(`${req.method()} ${path}`);
-    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path === '/api/me') return json(signedIn ? { signedIn: true, accountId: '10203', createdAt: 1 } : { signedIn: false });
-    if (path === '/api/auth/google') return ((signedIn = true), json({ signedIn: true }));
-    if (path === '/api/auth/logout') return ((signedIn = false), json({ signedIn: false }));
-    if (path === '/api/account') return ((signedIn = false), json({ deleted: true }));
-    if (path === '/api/data') return json(req.method() === 'GET' ? { version: 0, updatedAt: 1, data: null } : { version: 1 });
-    return json({ error: 'not found' }, 404);
-  });
-  // Google's script stands in for itself: a button that hands over a token.
-  let googleLoads = 0;
-  await acct.route('https://accounts.google.com/gsi/client', (route) => {
-    googleLoads++;
-    return route.fulfill({
-      contentType: 'text/javascript',
-      body: `window.google = { accounts: { id: {
-        initialize(o) { window.__credential = o.callback; },
-        renderButton(el) { el.innerHTML = '<button type="button" id="google-stub">Sign in with Google</button>'; el.firstChild.onclick = () => window.__credential({ credential: 'token' }); },
-      } } };`,
+    await setTempo(page, 220);
+    assert.equal((await saved(page)).progress.tempo, 220);
+    await page.evaluate(() => window.__send(99, 90, performance.now()));
+    assert.match(await page.getByTestId('unmapped').textContent(), /99/, 'a hit on an unassigned note is reported');
+    await page.evaluate(() => window.__send(99, 90, performance.now()));
+    assert.equal(await page.getByTestId('unmapped').count(), 1, 'once for each note');
+    // Dragging a slider saves once it settles, not on every move.
+    await page.goto(url + '#settings');
+    const writes = await page.evaluate(async () => {
+      let n = 0;
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (...args) {
+        if (args[0] === 'touch-drummer') n++;
+        return original.apply(this, args);
+      };
+      const slider = document.querySelector('input[type=range]');
+      const was = slider.value;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      for (const v of [slider.min, slider.max, slider.min, was]) {
+        set.call(slider, v);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await new Promise((done) => setTimeout(done, 700));
+      Storage.prototype.setItem = original;
+      return n;
     });
+    assert.equal(writes, 1, 'four slider moves, one save');
+    await page.goto(url + '#practice');
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+
+    // ---- Lesson 1: start with the kick pad, play it cleanly ---------------------------------
+    const one = await play(page, { start: () => hitPad(page, 'kick'), bpm: 220, shot: '03-playing.png', stray: true });
+    assert.equal(one.plan.length, 8);
+    assert.equal(one.accuracy, 100);
+    assert.equal(await page.getByTestId('unmapped').count(), 1, 'the notice stays for a hit during the lesson, which is not graded');
+    assert.equal(one.mistakes, 0);
+    await page.screenshot({ path: SHOTS + '04-results.png', fullPage: true });
+    const afterOne = await saved(page);
+    assert.equal(afterOne.progress.history.length, 1);
+    assert.equal(afterOne.progress.tempo, 220, 'the tempo is only ever set by the player');
+    const [record] = afterOne.progress.history;
+    assert.deepEqual([record.replay, record.input, record.open], [false, 'kit', ['hat8', 'kick13', 'snare24']]);
+    assert.ok(record.focus && record.version && Math.abs(record.grading.toleranceMs - 5000 / 220) < 0.01, JSON.stringify(record.grading));
+    assert.equal(record.take, undefined, 'the recordings are kept apart from the save');
+    const [[at, { take, raw }], ...others] = await recordings(page);
+    assert.deepEqual([at, take.length, others.length], [record.at, 8, 0]);
+    assert.ok(raw.length >= 8 && raw.every((h) => h.length >= 4 && typeof h[0] === 'number'), 'every hit was kept as it arrived');
+    assert.ok(raw.some((h) => h[1] === 99 && h[2] === null), 'including the one on the unassigned note');
+    assert.ok(take.every((bar) => bar.source && bar.why && bar.target && bar.strokes.every((s) => s[3] !== null)), 'every stroke was recorded as played');
+    step(`lesson 1 played from a kick hit: 8 bars, ${one.accuracy}% accurate`);
+    {
+      const seen = (event) => page.counted.filter((c) => c.event === event);
+      assert.ok(seen('app_open').some((c) => c.detail === 'en'), 'opening the app is counted, under its language');
+      const finished = seen('lesson_finished');
+      assert.equal(finished.length >= 1, true, 'a finished lesson is counted');
+      assert.equal(finished[0].detail, 'kit');
+      assert.ok(finished[0].value > 0 && Number.isInteger(finished[0].value), 'with the seconds it took');
+      assert.match(seen('lesson_accuracy')[0].detail, /^(0-49|50-69|70-89|90-100)$/);
+      assert.match(seen('lesson_tempo')[0].detail, /^(<70|70-99|100-129|130\+)$/);
+      for (const c of counted) assert.deepEqual(Object.keys(c).filter((k) => !['event', 'detail', 'value'].includes(k)), [], 'nothing but a name, a detail and a number is sent');
+    }
+    step('opening the app and finishing a lesson are counted anonymously');
+
+    // The recordings go into an export, and come back from an import.
+    await page.goto(url + '#settings');
+    await page.getByText('Your data').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
+    const file = await download.path();
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).progress.history[0].take.length, 8, 'the export has the recordings in their lessons');
+    await page.getByRole('button', { name: 'Reset progress' }).click();
+    assert.deepEqual(await recordings(page), [], 'resetting clears them');
+    await page.locator('input[type=file]').setInputFiles(file);
+    assert.deepEqual((await recordings(page)).map(([key, value]) => [key, value.take.length, value.raw.length > 0]), [[record.at, 8, true]], 'importing brings them back');
+    assert.equal((await saved(page)).progress.history[0].take, undefined);
+    step('recordings are kept apart from the save, exported with it and restored by an import');
+
+    await page.goto(url + '#practice');
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+
+    // ---- Lesson 2: kick = next lesson; a missed note marks the bar and the lesson goes on ----
+    await page.waitForTimeout(1700);
+    const planBefore = JSON.stringify(one.plan);
+    const two = await play(page, {
+      start: () => hitPad(page, 'kick'),
+      bpm: 220,
+      skip: { 2: 'first' },
+    });
+    assert.equal(two.mistakes, 1, 'one bar had a mistake');
+    assert.equal(two.plan.length, 8, 'no bar was added or repeated');
+    assert.ok(two.accuracy < 100 && two.accuracy > 90, `accuracy ${two.accuracy}`);
+    assert.notEqual(JSON.stringify(two.plan), planBefore, 'next lesson is a new lesson');
+    step(`kick = next lesson; a missed note marked the bar and the lesson carried on (${two.accuracy}% accurate)`);
+
+    // ---- Lesson 3: snare = replay the same lesson; by now the first skills have enough bars ----
+    await page.waitForTimeout(1700);
+    const three = await play(page, { start: () => hitPad(page, 'snare'), bpm: 220 });
+    assert.equal(JSON.stringify(three.plan), JSON.stringify(two.plan), 'replay plays the same bars');
+    assert.equal(three.mistakes, 0);
+    assert.equal(await page.getByTestId('streak').textContent(), '1', 'lesson 2 had a mistake, lesson 3 did not');
+    assert.equal(await page.getByTestId('streak-news').count(), 0, 'a streak of one is not news');
+    await page.screenshot({ path: SHOTS + '05-unlocked.png', fullPage: true });
+    const opened = await page.evaluate(() => JSON.parse(localStorage.getItem('touch-drummer')).progress.opened);
+    assert.equal(opened['kick-and'], 220, 'mastering the first three opened kick on the "&"');
+    assert.deepEqual((await saved(page)).progress.history.map((h) => h.replay), [false, false, true]);
+    step('snare = replay; once the first skills were mastered the next one opened');
+
+    // ---- Stats: element map, manual lock, per-tempo accuracy --------------------------------
+    await page.getByRole('link', { name: 'Stats' }).click();
+    await page.getByRole('heading', { name: 'Skills at 220 BPM' }).waitFor();
+    const element = (name) => page.locator('.element', { hasText: name });
+    assert.match(await element('Kick on the "&"').textContent(), /Unlocked/);
+    assert.match(await element('Hi-hat 8ths').textContent(), /Mastered/);
+    assert.match(await element('Crash hits').textContent(), /Locked/);
+    await element('Ride').click();
+    assert.match(await element('Ride').textContent(), /Unlocked · manual/);
+    await element('Ride').click();
+    assert.match(await element('Ride').textContent(), /Locked/);
+    await page.screenshot({ path: SHOTS + '06-stats.png', fullPage: true });
+    step('stats show the element map; elements can be unlocked by hand and are marked manual');
+
+    // ---- Raising the tempo locks elements again, and the old numbers stay -------------------
+    await page.getByRole('link', { name: 'Practice' }).click();
+    await setTempo(page, 240);
+    await page.getByRole('link', { name: 'Stats' }).click();
+    await page.getByRole('combobox', { name: 'Tempo' }).selectOption('240');
+    await page.getByRole('heading', { name: 'Skills at 240 BPM' }).waitFor();
+    assert.match(await element('Kick on the "&"').textContent(), /Locked/);
+    assert.match(await element('Hi-hat 8ths').textContent(), /Unlocked/);
+    await page.getByRole('combobox', { name: 'Tempo' }).selectOption('220');
+    assert.match(await element('Hi-hat 8ths').textContent(), /Mastered/);
+    assert.match(await page.locator('table').first().textContent(), /Hi-hat 8ths/);
+    step('at 240 BPM mastered skills stay open but are judged afresh, the rest lock again, and 220 is kept');
+
+    // ---- Daily goal ----------------------------------------------------------------------
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const seconds = Object.values((await saved(page)).progress.days).reduce((a, b) => a + b, 0);
+    // Three graded lessons of 8 bars at 220 BPM.
+    assert.ok(seconds >= 3 * 8 * ((4 * 60) / 220), `only ${seconds} s counted`);
+    await page.getByRole('link', { name: 'Practice' }).click();
+    assert.ok((await page.locator('.daily .meter i').getAttribute('style')).includes('width'));
+    step(`daily goal counted ${Math.round(seconds)} s of playing`);
+
   });
-  await acct.goto(url + '#practice');
-  await acct.getByTestId('account-chip').waitFor();
-  await acct.waitForTimeout(500);
-  assert.equal(calls.length, 0, 'a device that never signed in makes no account or sync request');
-  assert.equal(googleLoads, 0, 'and does not load Google until the menu is opened');
-  await acct.getByTestId('account-chip').click();
-  await acct.locator('#google-stub').waitFor();
-  assert.equal(googleLoads, 1);
-  assert.deepEqual(calls, [], 'opening the menu while signed out asks the server nothing');
-  await acct.locator('#google-stub').click();
-  await acct.getByText('Signed in with Google.').waitFor();
-  await acct.getByText('Account ID: 10203').waitFor();
-  assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), '1');
-  await acct.screenshot({ path: SHOTS + '15-account.png' });
-  // The next visit asks the server who is signed in.
-  await acct.reload();
-  await acct.getByTestId('account-chip').click();
-  await acct.getByText('Account ID: 10203').waitFor();
-  await acct.getByRole('button', { name: 'Sign out' }).click();
-  assert.equal(signedIn, false);
-  await acct.locator('#google-stub').waitFor();
-  await acct.locator('#google-stub').click();
-  await persist(acct);
-  await saved(acct);
-  // Clicking elsewhere closed the menu, as it should.
-  await acct.getByRole('dialog').waitFor({ state: 'detached' });
-  await acct.getByTestId('account-chip').click();
-  await acct.getByRole('button', { name: 'Delete account' }).click();
-  await acct.getByText('Account deleted.').waitFor();
-  assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), null);
-  assert.ok((await saved(acct)).progress, 'the data in the browser is kept');
-  step('sign-in is optional and always at hand: nothing is asked of the server or Google until the menu is used, and sign out and delete work');
 
-  // Offline, or on a dev server with no API: the section says so.
-  const away = await newPage({}, noKit);
-  await away.addInitScript(() => localStorage.setItem('touchdrummer-account', '1'));
-  await away.route('**/api/me', (route) => route.abort());
-  await away.goto(url + '#settings');
-  await away.getByTestId('account-chip').click();
-  await away.getByText('Sign-in is not available right now.').waitFor();
-  step('with the server out of reach the account menu says sign-in is not available');
+  scenario('privacy signals', async () => {
+    // A browser that says Do Not Track is not counted at all.
+    {
+      const dnt = await newPage({}, noKit);
+      await dnt.addInitScript(() => Object.defineProperty(navigator, 'doNotTrack', { value: '1' }));
+      await dnt.goto(url + '#practice');
+      await dnt.getByRole('button', { name: 'Start' }).waitFor();
+      await dnt.waitForTimeout(500);
+      assert.equal(dnt.counted.length, 0, 'Do Not Track sends nothing');
+      const gpc = await newPage({}, noKit);
+      await gpc.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', { value: true }));
+      await gpc.goto(url + '#practice');
+      await gpc.getByRole('button', { name: 'Start' }).waitFor();
+      await gpc.waitForTimeout(500);
+      assert.equal(gpc.counted.length, 0, 'Global Privacy Control sends nothing');
+      await dnt.context().close();
+      await gpc.context().close();
+    }
+    step('Do Not Track and Global Privacy Control are respected');
 
-  // ---- Sync between devices -------------------------------------------------------------------
-  // One pretend server shared by several pages.
-  const cloud = { version: 0, data: null, puts: [] };
-  const online = async (page, init) => {
-    await page.addInitScript((seed) => {
-      localStorage.setItem('touchdrummer-account', '1');
-      if (seed) localStorage.setItem('touch-drummer', JSON.stringify(seed));
-    }, init);
-    await page.route('**/api/**', (route) => {
+
+  });
+
+  scenario('older recordings moved out of the save', async () => {
+    // A save from before they were kept apart is moved over.
+    const moved = await newPage();
+    await moved.goto(url);
+    await moved.evaluate(() =>
+      localStorage.setItem('touch-drummer', JSON.stringify({ version: 3, progress: { history: [{ at: 5, bpm: 80, bars: 8, failed: 0, accuracy: 1, seconds: 30, elements: {}, take: [{ strokes: [] }] }] } })),
+    );
+    await moved.reload();
+    await moved.getByTestId('device').waitFor();
+    assert.equal((await saved(moved)).progress.history[0].take, undefined, 'taken out of the save');
+    assert.deepEqual((await recordings(moved)).map(([key]) => key), [5], 'and put with the other recordings');
+    step('an older save has its recordings moved out of the way');
+
+  });
+
+  scenario('a recording that cannot be stored apart', async () => {
+    // A recording that can't be put away stays with its lesson, and a browser that never answers doesn't stop the app.
+    const failing = await newPage();
+    await failing.context().addInitScript(() => {
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      };
+    });
+    await failing.goto(url);
+    await failing.getByRole('button', { name: 'Skip for now' }).click();
+    await failing.getByTestId('staff').locator('svg').first().waitFor();
+    await setTempo(failing, 220);
+    await play(failing, { start: () => hitPad(failing, 'kick'), bpm: 220 });
+    const kept = (await saved(failing)).progress.history[0];
+    assert.ok(kept.take.length === 8 && kept.raw.length >= 8, 'the lesson kept its recording when it could not be stored apart');
+    errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Could not use the stroke recordings.')));
+    step('a recording that cannot be stored apart stays with its lesson');
+
+  });
+
+  scenario('an IndexedDB that never answers', async () => {
+    const stuck = await newPage();
+    await stuck.context().addInitScript(() => {
+      indexedDB.open = () => ({});
+    });
+    await stuck.goto(url);
+    await stuck.getByRole('button', { name: 'Skip for now' }).waitFor({ timeout: 15_000 });
+    errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Stroke recordings will stay')));
+    step('an IndexedDB that never answers does not keep the app from starting');
+  });
+
+  scenario('timing check against a late kit', async () => {
+    // ---- Timing check against a kit that is 40 ms behind ------------------------------------
+    const cal = await newPage();
+    await cal.goto(url);
+    await cal.getByRole('button', { name: 'Start the timing check' }).waitFor();
+    await cal.evaluate(() => (window.__waiting = true));
+    await cal.getByRole('button', { name: 'Start the timing check' }).click();
+    await cal.waitForFunction(() => window.__first && !window.__waiting);
+    await cal.waitForTimeout(1200);
+    await cal.evaluate(() => {
+      const { when, ctx } = window.__first;
+      const stamp = ctx.getOutputTimestamp();
+      const beat = 60000 / 90;
+      const origin = stamp.performanceTime + (when - stamp.contextTime) * 1000 + 4 * beat;
+      for (let i = 0; i < 20; i++) {
+        const due = origin + i * beat + 40;
+        setTimeout(() => window.__send(38, 80, due), due - performance.now());
+      }
+    });
+    const use = cal.getByRole('button', { name: /^Use -?\d+ ms$/ });
+    await use.waitFor({ timeout: 40_000 });
+    const measured = Number((await use.textContent()).match(/-?\d+/)[0]);
+    assert.ok(Math.abs(measured - 40) <= 10, `measured ${measured}`);
+    await use.click();
+    await cal.getByTestId('staff').locator('svg').first().waitFor();
+    assert.equal((await saved(cal)).settings.calibration, 'done');
+    step(`timing check measured ${measured} ms for a 40 ms delay, and then the lesson appears`);
+  });
+
+  scenario('the measured delay is allowed for when grading', async () => {
+    // A save that already has the timing check done, with the delay the check above measures.
+    const cal = await newPage();
+    await cal.goto(url);
+    await cal.evaluate(() => localStorage.setItem('touch-drummer', JSON.stringify({ version: 3, settings: { calibration: 'done', latencyMs: 40 } })));
+    await cal.reload();
+    await cal.getByTestId('staff').locator('svg').first().waitFor();
+    await setTempo(cal, 220);
+    const compensated = await play(cal, { start: () => hitPad(cal, 'kick'), bpm: 220, late: 40 });
+    assert.equal(compensated.accuracy, 100);
+    step('the measured delay is allowed for when grading');
+  });
+
+  scenario('listening is not graded', async () => {
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+    await setTempo(page, 220);
+    // ---- Listen: high tom plays the lesson without grading it -------------------------------
+    await hitPad(page, 'tom1');
+    await page.locator('body[data-playing]').waitFor();
+    await page.locator('body[data-playing]').waitFor({ state: 'detached', timeout: 60_000 });
+    assert.equal((await saved(page)).progress.history.length, 0, 'listening is not recorded');
+    step('high tom = listen, and listening is not graded');
+  });
+
+  scenario('Enter starts a lesson', async () => {
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+    await setTempo(page, 220);
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+    const enter = await play(page, {
+      start: async () => {
+        await page.evaluate(() => document.activeElement?.blur());
+        await page.keyboard.press('Enter');
+      },
+      bpm: 220,
+      skip: { 1: 'first' },
+    });
+    assert.equal(enter.mistakes, 1);
+    assert.match(await page.getByTestId('results').textContent(), /8\s*bars at 220 BPM/);
+    step('Enter started the lesson; a bar with a mistake was marked and the lesson stayed 8 bars');
+  });
+
+  scenario('keyboard play and key mapping', async () => {
+    // ---- No kit: the keyboard plays the drums -------------------------------------------------
+    const keys = await newPage({}, noKit);
+    await keys.goto(url);
+    await keys.getByTestId('staff').locator('svg').first().waitFor();
+    assert.equal(await keys.getByRole('heading', { name: 'One quick timing check' }).count(), 0, 'no timing check without a kit');
+    await keys.getByTestId('notebar').getByText('Space').first().waitFor();
+    await keys.keyboard.press('F');
+    await keys.waitForTimeout(40);
+    await keys.keyboard.press('Space');
+    await keys.locator('body[data-playing]').waitFor();
+    await keys.screenshot({ path: SHOTS + '08-keyboard-countin.png', fullPage: true });
+    await keys.keyboard.press('Escape');
+    await keys.locator('body[data-playing]').waitFor({ state: 'detached' });
+    await keys.screenshot({ path: SHOTS + '09-keyboard.png', fullPage: true });
+    step('without a kit the note bar shows the keys, and the keyboard starts and stops lessons');
+
+    // ---- Keys can be remapped -----------------------------------------------------------------
+    await keys.getByRole('link', { name: 'Settings' }).click();
+    await keys.getByText('Advanced').click();
+    const kickRow = keys.getByTestId('keys').getByRole('row', { name: /Kick/ });
+    // F moves from snare to kick, and Space, which would also click a button, can be learned.
+    for (const [row, key] of [[kickRow, 'f'], [keys.getByTestId('keys').getByRole('row', { name: /Snare/ }), 'Space']]) {
+      await row.getByRole('button', { name: 'Learn' }).click();
+      await keys.keyboard.press(key);
+    }
+    assert.equal((await saved(keys)).keyMap.KeyF, 'kick');
+    assert.equal((await saved(keys)).keyMap.Space, 'snare');
+    await kickRow.getByRole('button', { name: 'Learn' }).waitFor();
+    await keys.reload();
+    assert.equal((await saved(keys)).keyMap.KeyF, 'kick');
+    step('keyboard keys can be remapped, and the choice is kept');
+
+  });
+
+  scenario('switching kits', async () => {
+    // ---- Switching between two kits and the keyboard ------------------------------------------
+    const multi = await newPage({}, () => {
+      const kits = ['A', 'B'].map((n) => ({ id: n, name: `Kit ${n}`, state: 'connected', onmidimessage: null }));
+      navigator.requestMIDIAccess = async () => ({ inputs: new Map(kits.map((k) => [k.id, k])), onstatechange: null });
+      window.__from = (i) => kits[i].onmidimessage?.({ data: [0x99, 49, 90], timeStamp: performance.now() });
+    });
+    await multi.goto(`${url}#settings`);
+    const device = multi.getByTestId('device');
+      const pick = (id) => multi.locator('label.field', { hasText: 'Listen to' }).locator('select').selectOption(id);
+    const monitor = async () => multi.getByTestId('monitor').textContent();
+    await multi.getByText('Advanced').click();
+    await device.getByText('Kit A +1').waitFor();
+    await pick('B');
+    await multi.evaluate(() => window.__from(0));
+    assert.match(await monitor(), /Hit a pad/, 'the kit not chosen is ignored');
+    await multi.evaluate(() => window.__from(1));
+    await multi.getByText(/Last hit: Crash · note 49/).waitFor();
+    await device.click();
+    // The clicked choice keeps focus; the keys must play all the same.
+    await multi.keyboard.press('f');
+    await multi.getByText(/Last hit: Snare \(keyboard\)/).waitFor();
+    await multi.evaluate(() => window.__from(1));
+    await multi.waitForTimeout(100);
+    assert.match(await monitor(), /\(keyboard\)/, 'kits are ignored while the keyboard is chosen');
+    await device.click();
+    assert.equal((await saved(multi)).settings.midiInput, 'B', 'switching back returns to the kit chosen before');
+    await multi.evaluate(() => window.__from(1));
+    await multi.getByText(/note 49/).waitFor();
+    await multi.screenshot({ path: SHOTS + '13-devices-narrow.png' });
+    await multi.setViewportSize({ width: 1600, height: 900 });
+    await multi.screenshot({ path: SHOTS + '14-devices-wide.png' });
+    step('the switcher picks one kit, all kits or the keyboard');
+
+  });
+
+  scenario('first-version save', async () => {
+    // ---- Data saved by the first version still opens -----------------------------------------
+    const old = await newPage({}, () => {
+      navigator.requestMIDIAccess = async () => ({ inputs: new Map(), onstatechange: null });
+      localStorage.setItem('touch-drummer', JSON.stringify({ version: 1, settings: { latencyMs: 55, calibrated: true }, noteMap: { 70: 'snare' }, progress: { history: [{ at: 1 }], skills: {} } }));
+    });
+    await old.goto(url);
+    await old.getByTestId('staff').locator('svg').first().waitFor();
+    await persist(old);
+    assert.equal((await saved(old)).version, 3);
+    await old.getByRole('link', { name: 'Settings' }).click();
+    await old.getByText('✓ Corrected by').waitFor();
+    assert.match(await old.locator('main').textContent(), /55 ms/);
+    step('settings from the first version carry over; its progress is dropped');
+
+  });
+
+  scenario('second-version save', async () => {
+    // ---- Data saved by the second version keeps everything but the old skill measures --------
+    const v2 = await newPage({}, () => {
+      navigator.requestMIDIAccess = async () => ({ inputs: new Map(), onstatechange: null });
+      const history = [{ at: 1, bpm: 80, bars: 8, failed: 0, accuracy: 0.9, seconds: 30, elements: { hat8: { n: 30, ok: 27 } } }];
+      const elements = { hat8: { 80: { recent: [{ n: 30, ok: 27, off: 60, m: 30 }], n: 30, ok: 27 } } };
+      localStorage.setItem('touch-drummer', JSON.stringify({
+        version: 2,
+        settings: { latencyMs: 30, calibration: 'done', lessonsToMaster: 4, lessonBars: 12 },
+        noteMap: { 70: 'snare' },
+        progress: { tempo: 80, elements, overrides: { ride: 'unlocked' }, opened: { 'kick-and': 80 }, history },
+      }));
+    });
+    await v2.goto(url);
+    await v2.getByTestId('staff').locator('svg').first().waitFor();
+    await persist(v2);
+    const migrated = await saved(v2);
+    assert.equal(migrated.version, 3);
+    assert.deepEqual(migrated.progress.elements, {}, 'skill measures start fresh');
+    assert.deepEqual(migrated.progress.opened, { 'kick-and': 80 });
+    assert.deepEqual(migrated.progress.overrides, { ride: 'unlocked' });
+    assert.equal(migrated.progress.history.length, 1);
+    assert.equal(migrated.settings.lessonBars, 12);
+    assert.equal(migrated.settings.latencyMs, 30);
+    assert.equal('lessonsToMaster' in migrated.settings, false);
+    assert.equal(migrated.noteMap[70], 'snare');
+    step('a second-version save keeps settings, history and opened skills, and measures skills afresh');
+
+  });
+
+  scenario('every kind of bar', async () => {
+    // ---- Every kind of bar can be drawn -----------------------------------------------------
+    const all = await newPage({}, () => {
+      const input = { id: 'kit-1', name: 'Test Kit', state: 'connected', onmidimessage: null };
+      navigator.requestMIDIAccess = async () => ({ inputs: new Map([[input.id, input]]), onstatechange: null });
+      window.__send = (note, velocity, timeStamp) => input.onmidimessage?.({ data: [0x99, note, velocity], timeStamp });
+      const overrides = Object.fromEntries(['kick-and','crash1','snare-and','hat16','kick-ea','snare16','tom-high','tom-mid','tom-floor','fill-beat','fill-long','open','ride','ghost','accent','pedal','dkick','trip','shuffle','grace'].map((id) => [id, 'unlocked']));
+      localStorage.setItem('touch-drummer', JSON.stringify({
+        version: 2,
+        settings: { calibration: 'skipped', lessonBars: 16 },
+        noteMap: { 36: 'kick', 38: 'snare', 48: 'tom1' },
+        progress: { tempo: 240, elements: {}, overrides, history: [] },
+      }));
+    });
+    await all.goto(url);
+    await all.getByTestId('staff').locator('svg').first().waitFor();
+    {
+      const plan = await readPlan(all);
+      assert.equal(plan.length, 16);
+      await hitPad(all, 'tom1');
+      await all.locator('body[data-playing]').waitFor();
+      for (const part of ['a', 'b']) {
+        await all.waitForTimeout(4500);
+        assert.equal(await all.getByTestId('staff').locator('.notice').count(), 0, 'the notation could not be drawn');
+        await all.screenshot({ path: SHOTS + `12-all-elements-${part}.png` });
+      }
+      // The drawing is checked; no need to sit through the rest of the lesson.
+      await all.keyboard.press('Escape');
+      await all.locator('body[data-playing]').waitFor({ state: 'detached', timeout: 10_000 });
+      const kinds = new Set(plan.flat().map((n) => `${n.inst}${n.grace ? '*' : ''}${n.dyn !== 'normal' ? n.dyn : ''}`));
+      step(`16-bar lesson with every element open drew cleanly: ${[...kinds].join(' ')}`);
+    }
+
+  });
+
+  scenario('dark theme', async () => {
+    // ---- Dark theme and a narrow screen --------------------------------------------------------
+    const dark = await newPage({ colorScheme: 'dark', viewport: { width: 390, height: 800 } }, noKit);
+    await dark.goto(url);
+    await dark.getByTestId('staff').locator('svg').first().waitFor();
+    await dark.waitForTimeout(500);
+    await dark.screenshot({ path: SHOTS + '10-dark-narrow.png', fullPage: true });
+    assert.ok((await dark.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 1, 'the page scrolls sideways on a phone');
+    assert.ok((await dark.getByTestId('staff').locator('svg').first().boundingBox()).width <= 390, 'the staff is wider than the screen');
+    await dark.setViewportSize({ width: 1280, height: 900 });
+    await dark.waitForTimeout(500);
+    await dark.screenshot({ path: SHOTS + '11-dark.png', fullPage: true });
+    step('dark theme renders');
+
+  });
+
+  scenario('no IndexedDB', async () => {
+    // ---- Without IndexedDB the recordings stay in the save, and giving them up is announced --
+    const fb = await newPage();
+    await fb.context().addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true }));
+    await fb.goto(url);
+    await fb.getByRole('button', { name: 'Skip for now' }).click();
+    await fb.getByTestId('staff').locator('svg').first().waitFor();
+    await setTempo(fb, 220);
+    await play(fb, { start: () => hitPad(fb, 'kick'), bpm: 220 });
+    // When the browser has no room for the recordings they are given up, and the player is told.
+    assert.ok((await saved(fb)).progress.history[0].take, 'without IndexedDB the recordings stay with the save');
+    await fb.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      window.__restoreStorage = () => (Storage.prototype.setItem = original);
+      Storage.prototype.setItem = function (key, value) {
+        if (String(value).includes('"strokes"')) throw new DOMException('full', 'QuotaExceededError');
+        return original.call(this, key, value);
+      };
+    });
+    await fb.goto(url + '#settings');
+    await fb.evaluate(() => {
+      const slider = document.querySelector('input[type=range]');
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(slider, slider.value);
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await fb.getByRole('alert').filter({ hasText: 'ran out of space' }).waitFor();
+    const trimmed = await saved(fb);
+    assert.equal(trimmed.progress.history[0].take, undefined, 'the recordings were given up');
+    assert.equal(trimmed.progress.history.length, 1, 'but not the lesson');
+    await fb.evaluate(() => window.__restoreStorage());
+    // The app logs the refused save, as it should; that is not an error in this run.
+    errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('Could not save progress.')));
+    step('without IndexedDB the recordings stay in the save, and running out of space is announced');
+
+  });
+
+  scenario('account menu', async () => {
+    // ---- Optional sign-in -----------------------------------------------------------------------
+    const acct = await newPage({}, noKit);
+    const calls = [];
+    let signedIn = false;
+    await acct.route('**/api/**', (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
-      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      // The anonymous count is not an account request.
       if (path === '/api/event') return route.fulfill({ status: 204 });
-      if (path === '/api/me') return json({ signedIn: true, accountId: '10203', createdAt: 1 });
-      if (path === '/api/data' && req.method() === 'GET') return json({ version: cloud.version, updatedAt: 1, data: cloud.data });
-      if (path === '/api/data' && req.method() === 'PUT') {
-        const body = JSON.parse(req.postData());
-        cloud.puts.push(body);
-        if (body.baseVersion !== cloud.version) return json({ error: 'behind', version: cloud.version }, 409);
-        cloud.data = body.data;
-        return json({ version: ++cloud.version });
-      }
+      calls.push(`${req.method()} ${path}`);
+      const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (path === '/api/me') return json(signedIn ? { signedIn: true, accountId: '10203', createdAt: 1 } : { signedIn: false });
+      if (path === '/api/auth/google') return ((signedIn = true), json({ signedIn: true }));
+      if (path === '/api/auth/logout') return ((signedIn = false), json({ signedIn: false }));
+      if (path === '/api/account') return ((signedIn = false), json({ deleted: true }));
+      if (path === '/api/data') return json(req.method() === 'GET' ? { version: 0, updatedAt: 1, data: null } : { version: 1 });
       return json({ error: 'not found' }, 404);
     });
-  };
-  const until = async (what, fn) => {
-    for (let i = 0; i < 100; i++) {
-      if (await fn()) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.fail(`timed out waiting for ${what}`);
-  };
-  const lessons = (n, at) => ({
-    version: 3,
-    settings: { toleranceMs: 70 },
-    progress: { tempo: 90, lessons: n, days: { '2026-12-12': 60 }, history: [{ at, bpm: 80, bars: 8, failed: 0, accuracy: 1, seconds: 30, elements: {}, take: [{ source: 'x', strokes: [] }] }] },
+    // Google's script stands in for itself: a button that hands over a token.
+    let googleLoads = 0;
+    await acct.route('https://accounts.google.com/gsi/client', (route) => {
+      googleLoads++;
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: `window.google = { accounts: { id: {
+          initialize(o) { window.__credential = o.callback; },
+          renderButton(el) { el.innerHTML = '<button type="button" id="google-stub">Sign in with Google</button>'; el.firstChild.onclick = () => window.__credential({ credential: 'token' }); },
+        } } };`,
+      });
+    });
+    await acct.goto(url + '#practice');
+    await acct.getByTestId('account-chip').waitFor();
+    await acct.waitForTimeout(500);
+    assert.equal(calls.length, 0, 'a device that never signed in makes no account or sync request');
+    assert.equal(googleLoads, 0, 'and does not load Google until the menu is opened');
+    await acct.getByTestId('account-chip').click();
+    await acct.locator('#google-stub').waitFor();
+    assert.equal(googleLoads, 1);
+    assert.deepEqual(calls, [], 'opening the menu while signed out asks the server nothing');
+    await acct.locator('#google-stub').click();
+    await acct.getByText('Signed in with Google.').waitFor();
+    await acct.getByText('Account ID: 10203').waitFor();
+    assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), '1');
+    await acct.screenshot({ path: SHOTS + '15-account.png' });
+    // The next visit asks the server who is signed in.
+    await acct.reload();
+    await acct.getByTestId('account-chip').click();
+    await acct.getByText('Account ID: 10203').waitFor();
+    await acct.getByRole('button', { name: 'Sign out' }).click();
+    assert.equal(signedIn, false);
+    await acct.locator('#google-stub').waitFor();
+    await acct.locator('#google-stub').click();
+    await persist(acct);
+    await saved(acct);
+    // Clicking elsewhere closed the menu, as it should.
+    await acct.getByRole('dialog').waitFor({ state: 'detached' });
+    await acct.getByTestId('account-chip').click();
+    await acct.getByRole('button', { name: 'Delete account' }).click();
+    await acct.getByText('Account deleted.').waitFor();
+    assert.equal(await acct.evaluate(() => localStorage.getItem('touchdrummer-account')), null);
+    assert.ok((await saved(acct)).progress, 'the data in the browser is kept');
+    step('sign-in is optional and always at hand: nothing is asked of the server or Google until the menu is used, and sign out and delete work');
+
+    // Offline, or on a dev server with no API: the section says so.
+    const away = await newPage({}, noKit);
+    await away.addInitScript(() => localStorage.setItem('touchdrummer-account', '1'));
+    await away.route('**/api/me', (route) => route.abort());
+    await away.goto(url + '#settings');
+    await away.getByTestId('account-chip').click();
+    await away.getByText('Sign-in is not available right now.').waitFor();
+    step('with the server out of reach the account menu says sign-in is not available');
+
   });
 
-  // A device with progress signs in to an empty account: it is saved there, without recordings.
-  const devA = await newPage({}, noKit);
-  await online(devA, lessons(3, 5));
-  await devA.goto(url + '#settings');
-  await until('the first save', () => cloud.version === 1);
-  assert.equal(cloud.puts[0].baseVersion, 0);
-  assert.equal(cloud.data.progress.lessons, 3);
-  assert.equal(cloud.data.progress.history[0].take, undefined, 'recordings stay on the device');
-  assert.equal(cloud.data.settings.toleranceMs, 70);
-  assert.equal(cloud.data.settings.midiInput, undefined, 'kit settings stay on the device');
-  await devA.getByTestId('account-chip').click();
-  await devA.getByText('Your progress is backed up and in step across your devices.').waitFor();
-  const quiet = cloud.puts.length;
-  await devA.waitForTimeout(1500);
-  assert.equal(cloud.puts.length, quiet, 'nothing changed, so nothing more is sent');
+  scenario('sync between devices', async () => {
+    // ---- Sync between devices -------------------------------------------------------------------
+    // One pretend server shared by several pages.
+    const cloud = { version: 0, data: null, puts: [] };
+    const online = async (page, init) => {
+      await page.addInitScript((seed) => {
+        localStorage.setItem('touchdrummer-account', '1');
+        if (seed) localStorage.setItem('touch-drummer', JSON.stringify(seed));
+      }, init);
+      await page.route('**/api/**', (route) => {
+        const req = route.request();
+        const path = new URL(req.url()).pathname;
+        const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+        if (path === '/api/event') return route.fulfill({ status: 204 });
+        if (path === '/api/me') return json({ signedIn: true, accountId: '10203', createdAt: 1 });
+        if (path === '/api/data' && req.method() === 'GET') return json({ version: cloud.version, updatedAt: 1, data: cloud.data });
+        if (path === '/api/data' && req.method() === 'PUT') {
+          const body = JSON.parse(req.postData());
+          cloud.puts.push(body);
+          if (body.baseVersion !== cloud.version) return json({ error: 'behind', version: cloud.version }, 409);
+          cloud.data = body.data;
+          return json({ version: ++cloud.version });
+        }
+        return json({ error: 'not found' }, 404);
+      });
+    };
+    const until = async (what, fn) => {
+      for (let i = 0; i < 100; i++) {
+        if (await fn()) return;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.fail(`timed out waiting for ${what}`);
+    };
+    const lessons = (n, at) => ({
+      version: 3,
+      settings: { toleranceMs: 70 },
+      progress: { tempo: 90, lessons: n, days: { '2026-12-12': 60 }, history: [{ at, bpm: 80, bars: 8, failed: 0, accuracy: 1, seconds: 30, elements: {}, take: [{ source: 'x', strokes: [] }] }] },
+    });
 
-  // A new device with nothing yet takes it without asking.
-  const devB = await newPage({}, noKit);
-  await online(devB, null);
-  await devB.goto(url + '#settings');
-  await until('the pull', async () => (await saved(devB))?.progress?.lessons === 3);
-  assert.equal((await saved(devB)).settings.toleranceMs, 70);
+    // A device with progress signs in to an empty account: it is saved there, without recordings.
+    const devA = await newPage({}, noKit);
+    await online(devA, lessons(3, 5));
+    await devA.goto(url + '#settings');
+    await until('the first save', () => cloud.version === 1);
+    assert.equal(cloud.puts[0].baseVersion, 0);
+    assert.equal(cloud.data.progress.lessons, 3);
+    assert.equal(cloud.data.progress.history[0].take, undefined, 'recordings stay on the device');
+    assert.equal(cloud.data.settings.toleranceMs, 70);
+    assert.equal(cloud.data.settings.midiInput, undefined, 'kit settings stay on the device');
+    await devA.getByTestId('account-chip').click();
+    await devA.getByText('Your progress is backed up and in step across your devices.').waitFor();
+    const quiet = cloud.puts.length;
+    await devA.waitForTimeout(1500);
+    assert.equal(cloud.puts.length, quiet, 'nothing changed, so nothing more is sent');
 
-  // The second device practises; the first picks it up on its next visit, since it changed nothing.
-  await devB.evaluate(() => {
-    const save = JSON.parse(localStorage.getItem('touch-drummer'));
-    save.progress.lessons = 4;
-    localStorage.setItem('touch-drummer', JSON.stringify(save));
+    // A new device with nothing yet takes it without asking.
+    const devB = await newPage({}, noKit);
+    await online(devB, null);
+    await devB.goto(url + '#settings');
+    await until('the pull', async () => (await saved(devB))?.progress?.lessons === 3);
+    assert.equal((await saved(devB)).settings.toleranceMs, 70);
+
+    // The second device practises; the first picks it up on its next visit, since it changed nothing.
+    await devB.evaluate(() => {
+      const save = JSON.parse(localStorage.getItem('touch-drummer'));
+      save.progress.lessons = 4;
+      localStorage.setItem('touch-drummer', JSON.stringify(save));
+    });
+    await devB.reload();
+    await until('the second device pushing', () => cloud.version === 2);
+    await devA.reload();
+    await until('the first device pulling', async () => (await saved(devA)).progress.lessons === 4);
+    step('progress is saved to the account without recordings, and a device that changed nothing takes newer progress');
+
+    // Two devices that both moved on: the person chooses, and nothing is replaced until they do.
+    const devC = await newPage({}, noKit);
+    await online(devC, lessons(9, 20));
+    await devC.goto(url + '#settings');
+    await devC.getByRole('alert').filter({ hasText: 'Choose which to keep' }).waitFor();
+    assert.equal(cloud.version, 2, 'nothing was sent while the choice is open');
+    assert.equal((await saved(devC)).progress.lessons, 9);
+    await devC.screenshot({ path: SHOTS + '16-account-conflict.png' });
+    await devC.getByRole('button', { name: "Keep the account's progress" }).click();
+    await until('the account progress arriving', async () => (await saved(devC)).progress.lessons === 4);
+    assert.equal(cloud.version, 2);
+
+    const devD = await newPage({}, noKit);
+    await online(devD, lessons(9, 20));
+    await devD.goto(url + '#settings');
+    await devD.getByRole('button', { name: "Keep this device's progress" }).click();
+    await until('this device replacing the account', () => cloud.version === 3 && cloud.data.progress.lessons === 9);
+    step('when both sides changed the person chooses, and either choice is applied');
+
+    // Songs: bring one in, pick bars on the staff, listen to them, and have the song follow the account.
+    const devE = await newPage({}, noKit);
+    await online(devE, lessons(9, 20));
+    await devE.goto(url + '#songs');
+    await devE.getByRole('button', { name: 'Easy 6/8' }).click();
+    await devE.locator('.bar-hit').nth(5).waitFor();
+    assert.equal(await devE.locator('.bar-hit').count(), 6, 'two rounds of a three-bar part');
+    await devE.locator('.bar-hit').nth(1).click();
+    await devE.locator('.bar-hit').nth(2).click({ modifiers: ['Shift'] });
+    assert.deepEqual(await devE.locator('.song-strip input[type=number]').evaluateAll((els) => els.map((e) => e.value)), ['2', '3', '120']);
+    await devE.screenshot({ path: SHOTS + '17-songs.png' });
+    await devE.getByRole('button', { name: 'Listen first' }).click();
+    await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor();
+    await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor({ state: 'hidden', timeout: 40000 });
+    await until('the song being saved to the account', () => cloud.data?.songs?.length === 1);
+    assert.equal(JSON.parse(cloud.data.songs[0].text).title, 'Easy 6/8');
+    const devF = await newPage({}, noKit);
+    await online(devF, null);
+    await devF.goto(url + '#songs');
+    await until('the song arriving on a new device', async () => JSON.parse((await devF.evaluate(() => localStorage.getItem('touchdrummer-songs'))) ?? '[]').length === 1);
+    await devF.locator('.song-list').waitFor();
+    await devF.getByRole('button', { name: 'Delete' }).click();
+    await until('the deletion reaching the account', () => cloud.data?.songs === undefined);
+    step('a song can be imported, bars picked and listened to, and it follows the account');
+
   });
-  await devB.reload();
-  await until('the second device pushing', () => cloud.version === 2);
-  await devA.reload();
-  await until('the first device pulling', async () => (await saved(devA)).progress.lessons === 4);
-  step('progress is saved to the account without recordings, and a device that changed nothing takes newer progress');
 
-  // Two devices that both moved on: the person chooses, and nothing is replaced until they do.
-  const devC = await newPage({}, noKit);
-  await online(devC, lessons(9, 20));
-  await devC.goto(url + '#settings');
-  await devC.getByRole('alert').filter({ hasText: 'Choose which to keep' }).waitFor();
-  assert.equal(cloud.version, 2, 'nothing was sent while the choice is open');
-  assert.equal((await saved(devC)).progress.lessons, 9);
-  await devC.screenshot({ path: SHOTS + '16-account-conflict.png' });
-  await devC.getByRole('button', { name: "Keep the account's progress" }).click();
-  await until('the account progress arriving', async () => (await saved(devC)).progress.lessons === 4);
-  assert.equal(cloud.version, 2);
 
-  const devD = await newPage({}, noKit);
-  await online(devD, lessons(9, 20));
-  await devD.goto(url + '#settings');
-  await devD.getByRole('button', { name: "Keep this device's progress" }).click();
-  await until('this device replacing the account', () => cloud.version === 3 && cloud.data.progress.lessons === 9);
-  step('when both sides changed the person chooses, and either choice is applied');
-
-  // Songs: bring one in, pick bars on the staff, listen to them, and have the song follow the account.
-  const devE = await newPage({}, noKit);
-  await online(devE, lessons(9, 20));
-  await devE.goto(url + '#songs');
-  await devE.getByRole('button', { name: 'Easy 6/8' }).click();
-  await devE.locator('.bar-hit').nth(5).waitFor();
-  assert.equal(await devE.locator('.bar-hit').count(), 6, 'two rounds of a three-bar part');
-  await devE.locator('.bar-hit').nth(1).click();
-  await devE.locator('.bar-hit').nth(2).click({ modifiers: ['Shift'] });
-  assert.deepEqual(await devE.locator('.song-strip input[type=number]').evaluateAll((els) => els.map((e) => e.value)), ['2', '3', '120']);
-  await devE.screenshot({ path: SHOTS + '17-songs.png' });
-  await devE.getByRole('button', { name: 'Listen first' }).click();
-  await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor();
-  await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor({ state: 'hidden', timeout: 40000 });
-  await until('the song being saved to the account', () => cloud.data?.songs?.length === 1);
-  assert.equal(JSON.parse(cloud.data.songs[0].text).title, 'Easy 6/8');
-  const devF = await newPage({}, noKit);
-  await online(devF, null);
-  await devF.goto(url + '#songs');
-  await until('the song arriving on a new device', async () => JSON.parse((await devF.evaluate(() => localStorage.getItem('touchdrummer-songs'))) ?? '[]').length === 1);
-  await devF.locator('.song-list').waitFor();
-  await devF.getByRole('button', { name: 'Delete' }).click();
-  await until('the deletion reaching the account', () => cloud.data?.songs === undefined);
-  step('a song can be imported, bars picked and listened to, and it follows the account');
-
+try {
+  // The slowest scenario starts first, and the rest take whichever worker is free.
+  const queue = [...scenarios];
+  const failures = [];
+  await Promise.all(
+    Array.from({ length: JOBS }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const began = Date.now();
+        try {
+          await next.fn();
+          console.log(`  (${next.name}: ${Math.round((Date.now() - began) / 1000)} s)`);
+        } catch (error) {
+          failures.push(`${next.name}: ${error.stack ?? error}`);
+        }
+      }
+    }),
+  );
+  if (failures.length) throw new Error(failures.join("\n\n"));
   // The page whose server was out of reach had its requests refused on purpose, and the browser logs that, maybe late.
   errors.splice(0, errors.length, ...errors.filter((e) => !e.includes('net::ERR_FAILED')));
   assert.deepEqual(errors, [], 'browser console was not clean');

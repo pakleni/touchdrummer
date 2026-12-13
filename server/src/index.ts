@@ -95,7 +95,7 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
   app.post('/api/event', async (c) => {
     const text = await c.req.text();
     if (text.length > MAX_EVENT_BYTES) return c.json({ error: 'too big' }, 413);
-    let items;
+    let items: ReturnType<typeof parseEvents>;
     try {
       items = parseEvents(JSON.parse(text));
     } catch {

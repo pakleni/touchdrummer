@@ -104,6 +104,7 @@ export const bn: Dict = {
   '{ms} ms late': '{ms} ms দেরিতে',
   '{ms} ms early': '{ms} ms আগে',
   'bars with mistakes': 'বারে ভুল',
+  'bars with mistakes|one': 'বারে ভুল',
   'bars at {bpm} BPM': 'বার, {bpm} BPM-এ',
   'Unlocked:': 'খোলা হয়েছে:',
   'Mastered:': 'আয়ত্ত:',

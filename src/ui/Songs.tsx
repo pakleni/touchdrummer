@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts';
-import { type BarStatus } from '../core/flow.ts';
+import type { BarStatus } from '../core/flow.ts';
 import { INSTRUMENT_NAMES, PPQ } from '../core/music.ts';
 import { MAX_BPM, MIN_BPM, toleranceAt } from '../core/progress.ts';
 import { EXAMPLES, type Played, playOrder, TEMPLATE } from '../core/song.ts';

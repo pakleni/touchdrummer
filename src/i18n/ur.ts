@@ -104,6 +104,7 @@ export const ur: Dict = {
   '{ms} ms late': '{ms} ms دیر سے',
   '{ms} ms early': '{ms} ms جلدی',
   'bars with mistakes': 'بار میں غلطیاں',
+  'bars with mistakes|one': 'بار میں غلطی',
   'bars at {bpm} BPM': 'بار، {bpm} BPM پر',
   'Unlocked:': 'کھلی:',
   'Mastered:': 'عبور حاصل:',
