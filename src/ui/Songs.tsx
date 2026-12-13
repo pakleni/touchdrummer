@@ -267,6 +267,8 @@ function Player({ song }: { song: Listed }) {
   }, [running]);
 
   const pick = (bar: number, extend: boolean) => {
+    // Clicking the one bar that is already picked puts the whole song back.
+    if (!extend && !whole && from === to && bar === from) return setRange([0, all.length - 1]);
     if (!extend) anchor.current = bar;
     setRange([Math.min(anchor.current, bar), Math.max(anchor.current, bar)]);
   };
@@ -292,7 +294,7 @@ function Player({ song }: { song: Listed }) {
       <div class="song-parts" role="group" aria-label={t('Part of the song')}>
         <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>{t('Whole song')}</button>
         {song.song.sections.map((s, i) => (
-          <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(spans[i]!)}>
+          <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(picked === String(i) ? [0, all.length - 1] : spans[i]!)}>
             {s.name}
             {s.repeat > 1 && <small>×{s.repeat}</small>}
           </button>
