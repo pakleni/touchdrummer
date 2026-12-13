@@ -196,6 +196,29 @@ test('saving data bumps the version, keeps only what syncs and leaves the record
   }
 });
 
+const SONG = JSON.stringify({ format: 'touchdrummer-song', version: 1, title: 'Six eight', bpm: 120, time: '6/8', sections: [{ name: 'A', bars: [{ hihat: 'x-xx-x', kick: 'x-----' }] }] });
+
+test('songs are saved with the rest, and a document without them stays as it was', async () => {
+  const { call, put, signIn } = await dataSetup();
+  const cookie = await signIn();
+  const get = async () => ((await (await call('/api/data', { headers: { Cookie: cookie } })).json()) as { data: { songs?: { id: string; text: string }[] } }).data;
+  assert.equal((await put('/api/data', { baseVersion: 0, data: mine() }, cookie)).status, 200);
+  assert.equal('songs' in (await get()), false);
+  assert.equal((await put('/api/data', { baseVersion: 1, data: mine({ songs: [{ id: 'a', text: SONG, extra: 1 }] }) }, cookie)).status, 200);
+  assert.deepEqual((await get()).songs, [{ id: 'a', text: SONG }]);
+});
+
+test('songs that the app would not open, or too many, are refused rather than stored', async () => {
+  const { put, signIn } = await dataSetup();
+  const cookie = await signIn();
+  const send = (songs: unknown) => put('/api/data', { baseVersion: 0, data: mine({ songs }) }, cookie);
+  assert.equal((await send([{ id: 'a', text: '{"not":"a song"}' }])).status, 400);
+  assert.equal((await send([{ id: 'a' }])).status, 400);
+  assert.equal((await send('nope')).status, 400);
+  assert.equal((await send(Array.from({ length: 31 }, (_, i) => ({ id: String(i), text: SONG })))).status, 400);
+  assert.equal((await send([{ id: 'a', text: SONG + ' '.repeat(60_000) }])).status, 400);
+});
+
 test('a device that is behind is refused and told the current version', async () => {
   const { put, signIn, call } = await dataSetup();
   const cookie = await signIn();

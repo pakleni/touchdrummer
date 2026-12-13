@@ -258,6 +258,7 @@ body[data-playing] .metrics { opacity: 0.35; transition: opacity 0.3s; }
 .staff-overlay .mark.miss, .staff-overlay .mark.wrong { stroke: var(--miss); stroke-dasharray: 3 2; }
 .staff-overlay .mark.extra { stroke: var(--miss); stroke-linecap: round; }
 .staff-overlay .beat-flash { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
+.staff-overlay .beat-flash.pulse { fill: color-mix(in srgb, var(--accent) 25%, transparent); }
 .staff-overlay .beat-flash.downbeat { fill: color-mix(in srgb, var(--accent) 32%, transparent); }
 .staff-overlay .playhead { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
 .count-in { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9rem; font-weight: 800; letter-spacing: -0.06em; font-stretch: 85%; color: var(--accent); background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: 12px; pointer-events: none; }
@@ -428,3 +429,48 @@ button.acct-chip:hover:not(:disabled) { background: var(--sunken); }
   .count-in { font-size: 6rem; }
   .big-number { font-size: 3.8rem; }
 }
+
+/* Songs (demo) */
+.song-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; margin-bottom: 0.6rem; }
+.song-head h2 { margin: 0; font-size: 1.1rem; }
+label.button { display: inline-block; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.9rem; background: var(--surface); color: var(--ink); }
+label.button:hover { border-color: var(--accent); }
+.song-paste { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.75rem; }
+.song-paste textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+.song-errors { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+.song-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--gridline); }
+.song-list li { display: flex; align-items: center; gap: 1rem; padding: 0.45rem 0; border-bottom: 1px solid var(--gridline); }
+.song-pick { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1rem; text-align: left; background: none; border: 0; padding: 0.2rem 0; color: var(--ink); }
+.song-pick span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.song-pick:hover strong { color: var(--accent); }
+.song-empty, .song-hint { color: var(--muted); margin: 0.6rem 0 0; }
+.song-score { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--gridline); }
+.song-total { margin: 0 0 0.4rem; font-variant-numeric: tabular-nums; }
+.song-total strong { font-size: 1.3rem; }
+.song-score ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.25rem 1.5rem; }
+.song-score li { display: flex; justify-content: space-between; color: var(--muted); font-variant-numeric: tabular-nums; }
+.staff-overlay .bar-picked { fill: color-mix(in srgb, var(--accent) 13%, transparent); stroke: color-mix(in srgb, var(--accent) 45%, transparent); stroke-width: 1.2; }
+.staff-overlay .bar-hit { fill: transparent; pointer-events: all; cursor: pointer; }
+.staff-overlay .bar-hit:hover { fill: color-mix(in srgb, var(--accent) 7%, transparent); }
+/* While a song plays the controls stay on screen, however far down the music has gone. */
+.song-player .idle, .song-player .running { position: sticky; bottom: 0; background: var(--surface); z-index: 2; padding-bottom: 0.6rem; }
+.song-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.song-meta { display: flex; align-items: center; gap: 0.6rem; margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.song-sig { border: 1px solid var(--border); border-radius: 6px; padding: 0 0.45rem; color: var(--ink); font-weight: 700; letter-spacing: 0.02em; }
+.song-parts { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
+.chip { display: inline-flex; align-items: baseline; gap: 0.3rem; padding: 0.22rem 0.8rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.9rem; cursor: pointer; }
+.chip small { color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+button.chip:hover:not(:disabled):not([aria-pressed="true"]) { border-color: var(--accent); background: var(--surface); }
+button.chip[aria-pressed="true"], button.chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); font-weight: 650; cursor: default; }
+.chip:disabled { opacity: 0.55; cursor: default; }
+/* The strip carries the colour of the picked bars on the staff, so the two read as one thing. */
+.song-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.75rem; padding: 0.55rem 0.9rem; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)); border-radius: 12px; background: var(--accent-soft); }
+.song-group { display: flex; align-items: center; gap: 0.5rem; }
+.song-label { color: var(--muted); font-weight: 600; }
+.song-count { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; min-width: 3.2rem; }
+.song-strip .stepper button { background: var(--surface); }
+.song-loop { margin-left: auto; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 999px; padding: 0.4rem 1rem; }
+.song-loop svg { width: 1.1rem; height: 1.1rem; }
+.song-loop[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.song-help { color: var(--muted); margin: 0.55rem 0 0.4rem; font-size: 0.9rem; }
+@media (max-width: 700px) { .song-loop { margin-left: 0; } .song-strip { gap: 0.6rem 1.1rem; } }

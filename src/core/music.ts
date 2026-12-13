@@ -38,13 +38,51 @@ export interface Bar {
   fillFrom?: number;
   /** Where the bar came from, for variety and debugging. */
   source?: string;
+  /** Length in ticks, for a bar that isn't 4/4 (songs only). */
+  len?: number;
+  /** The time signature as written, such as "6/8", for a bar that isn't 4/4. */
+  time?: string;
 }
 
 /** One or two bars played as a unit. A fill is followed by the bar that resolves it. */
 export type Phrase = Bar[];
 
 export const tickToMs = (tick: number, bpm: number): number => (tick / PPQ) * (60000 / bpm);
-export const barMs = (bpm: number): number => tickToMs(BAR, bpm);
+export const barMs = (bpm: number, ticks = BAR): number => tickToMs(ticks, bpm);
+export const barLen = (bar: Bar): number => bar.len ?? BAR;
+
+export interface TimeSig {
+  text: string;
+  /** Ticks in the bar. */
+  len: number;
+  /** Ticks in one beat: the note value on the bottom of the signature. The click and the tempo follow it. */
+  beat: number;
+  /** How the bar is felt and beamed, in ticks: threes of eighths in 6/8, quarters in 3/4. */
+  groups: number[];
+  /** What the eye follows: a dotted quarter in 6/8, the beat everywhere else. */
+  pulse: number;
+}
+
+/** Reads "3/4", "6/8" and the like. Eighths and quarters over the bar line, up to 16 beats. */
+export function parseTime(text: unknown): TimeSig | null {
+  const m = typeof text === 'string' ? /^(\d{1,2})\/(4|8)$/.exec(text.trim()) : null;
+  if (!m) return null;
+  const num = Number(m[1]);
+  const den = Number(m[2]);
+  if (num < 1 || num > 16) return null;
+  const beat = (PPQ * 4) / den;
+  const group = PPQ;
+  let groups: number[];
+  if (den === 4) groups = Array.from({ length: num }, () => PPQ);
+  else if (num % 3 === 0) groups = Array.from({ length: num / 3 }, () => 3 * beat);
+  else {
+    // Odd eighths: twos, with one three at the end (5 is 2+3 here, 7 is 2+2+3).
+    const twos = num % 2 === 1 ? (num - 3) / 2 : num / 2;
+    groups = [...Array.from({ length: twos }, () => group), ...(num % 2 === 1 ? [3 * beat] : [])];
+    if (num === 1) groups = [beat];
+  }
+  return { text: `${num}/${den}`, len: num * beat, beat, groups, pulse: den === 8 && num % 3 === 0 ? 3 * beat : beat };
+}
 
 export const FEET: Instrument[] = ['kick', 'pedal'];
 export const TOMS: Instrument[] = ['tom1', 'tom2', 'floor'];

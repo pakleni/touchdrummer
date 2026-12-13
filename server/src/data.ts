@@ -1,4 +1,6 @@
 import { type Progress, reviveProgress } from '../../src/core/progress.ts';
+import { parseSong } from '../../src/core/song.ts';
+import { isSavedSong, MAX_SONGS, type SavedSong } from '../../src/core/sync.ts';
 
 /** The most a person's data may weigh. Practice history is about 230 KB at its fullest. */
 export const MAX_BYTES = 1_000_000;
@@ -15,6 +17,7 @@ const SETTINGS: Record<string, (v: unknown) => boolean> = {
 export interface Synced {
   settings: Record<string, string | number>;
   progress: Progress;
+  songs?: SavedSong[];
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -32,7 +35,18 @@ export function checkData(data: unknown): Synced | null {
       const value = data.settings[key];
       if (valid(value)) settings[key] = value as string | number;
     }
-    return { settings, progress };
+    const synced: Synced = { settings, progress };
+    if (data.songs !== undefined) {
+      // Only songs the app itself would accept, so a bad document can't be stored and then fail on every device.
+      if (!Array.isArray(data.songs) || data.songs.length > MAX_SONGS) return null;
+      const songs: SavedSong[] = [];
+      for (const s of data.songs) {
+        if (!isSavedSong(s) || !parseSong(s.text).ok) return null;
+        songs.push({ id: s.id, text: s.text });
+      }
+      if (songs.length) synced.songs = songs;
+    }
+    return synced;
   } catch {
     return null;
   }

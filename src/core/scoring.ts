@@ -1,4 +1,4 @@
-import { barMs, type Bar, type Instrument, type Note, PPQ, tickToMs } from './music.ts';
+import { barLen, barMs, type Bar, type Instrument, type Note, PPQ, tickToMs } from './music.ts';
 
 export interface Hit {
   inst: Instrument;
@@ -125,7 +125,7 @@ export interface BarGrade {
  * that don't write it, since many players keep time with it anyway.
  */
 export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = DEFAULT_GRADE, now = Infinity): BarGrade {
-  const end = barMs(bpm);
+  const end = barMs(bpm, barLen(bar));
   const pad = (i: Instrument): Instrument => (o.mergeHats && i === 'openhat' ? 'hihat' : i);
   const expected = expand(bar, bpm);
   const results: Result[] = expected.map((exp) => ({ exp, grade: 'miss', accurate: false }));

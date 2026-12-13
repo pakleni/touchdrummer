@@ -199,8 +199,8 @@ export function handClashes(notes: Note[]): Note[] {
   return notes.filter((n) => CYMBALS.includes(n.inst) && (running.has(n.tick) || (sixteenths && n.inst !== 'crash' && struck.has(n.tick))));
 }
 
-/** Whether a bar can be played by two hands and two feet, with one cymbal keeping time. */
-export function isPlayable(bar: Bar): boolean {
+/** Why a bar can't be played by two hands and two feet with one cymbal keeping time, or null if it can. */
+export function unplayable(bar: Bar): string | null {
   const byTick = Map.groupBy(bar.notes, (n) => n.tick);
   // A flam or drag is a second stroke by the same hand, and a drag also takes the sixteenth before.
   const graced = new Map<number, number>();
@@ -211,14 +211,21 @@ export function isPlayable(bar: Bar): boolean {
   }
   for (const [tick, notes] of byTick) {
     const hands = notes.filter((n) => !FEET.includes(n.inst as Instrument));
-    if (hands.length + (graced.get(tick) ?? 0) > 2) return false;
-    if (hands.some((n) => n.inst === 'hihat') && hands.some((n) => n.inst === 'openhat')) return false;
+    if (hands.length + (graced.get(tick) ?? 0) > 2) {
+      const names = [...new Set(hands.map((n) => n.inst))].join(', ');
+      return `more than two hands are needed on one step (${names}${graced.get(tick) ? ', with a flam or drag' : ''}). Only the kick and the hi-hat pedal use a foot`;
+    }
+    if (hands.some((n) => n.inst === 'hihat') && hands.some((n) => n.inst === 'openhat')) return 'an open and a closed hi-hat are written on the same step. Use one or the other';
   }
   const has = (i: Instrument) => bar.notes.some((n) => n.inst === i);
-  if (has('ride') && (has('hihat') || has('openhat'))) return false;
+  if (has('ride') && (has('hihat') || has('openhat'))) return 'it has a ride and a hi-hat. Only one cymbal keeps the time in a bar';
   // A crash that keeps the time takes the place of the other cymbals.
-  if (bar.notes.filter((n) => n.inst === 'crash').length >= 4 && (has('ride') || has('hihat') || has('openhat'))) return false;
+  if (bar.notes.filter((n) => n.inst === 'crash').length >= 4 && (has('ride') || has('hihat') || has('openhat'))) return 'a crash is keeping the time, so it can\'t share the bar with a ride or hi-hat';
   // Three kicks in a row need a second pedal, which a standard kit doesn't have.
-  if (chains(bar.notes.filter((n) => n.inst === 'kick').map((n) => n.tick), [3, 4]).some((c) => c.length > 2)) return false;
-  return !handClashes(bar.notes).length;
+  if (chains(bar.notes.filter((n) => n.inst === 'kick').map((n) => n.tick), [3, 4]).some((c) => c.length > 2)) return 'three kicks in a row need a double pedal';
+  if (handClashes(bar.notes).length) return 'a cymbal is written on the same step as a run of drum hits, and both hands are on the drums';
+  return null;
 }
+
+/** Whether a bar can be played by two hands and two feet, with one cymbal keeping time. */
+export const isPlayable = (bar: Bar): boolean => unplayable(bar) === null;
