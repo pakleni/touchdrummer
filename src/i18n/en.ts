@@ -6,6 +6,7 @@ export const en = {
   // Navigation
   Practice: 'Practice',
   Stats: 'Stats',
+  Songs: 'Songs',
   Settings: 'Settings',
   Keyboard: 'Keyboard',
   'Drum kit connected': 'Drum kit connected',

@@ -12,6 +12,9 @@ export interface PhraseSpec {
   lanes: Partial<Record<Instrument, string>>;
   /** A fill starts on this beat (1-4) of the first bar; the second bar resolves it. */
   fillFrom?: number;
+  /** Bar length in ticks and the time signature, for a bar that isn't 4/4. */
+  len?: number;
+  time?: string;
 }
 
 const SYMBOLS: Record<string, { dyn: Dynamic; grace?: 1 | 2 }> = {
@@ -24,14 +27,15 @@ const SYMBOLS: Record<string, { dyn: Dynamic; grace?: 1 | 2 }> = {
 
 export function parsePhrase(spec: PhraseSpec): Phrase {
   const lanes = Object.entries(spec.lanes) as [Instrument, string][];
+  const len = spec.len ?? BAR;
   const count = lanes[0]![1].split('|').length;
   const bars: Bar[] = Array.from({ length: count }, () => ({ notes: [], source: spec.id }));
   for (const [inst, text] of lanes) {
     const written = text.replace(/\s/g, '').split('|');
     if (written.length !== count) throw new Error(`${spec.id}: ${inst} has ${written.length} bars, expected ${count}`);
     written.forEach((steps, b) => {
-      if (BAR % steps.length !== 0) throw new Error(`${spec.id}: ${inst} bar has ${steps.length} steps`);
-      const size = BAR / steps.length;
+      if (!steps.length || len % steps.length !== 0) throw new Error(`${spec.id}: ${inst} bar has ${steps.length} steps`);
+      const size = len / steps.length;
       [...steps].forEach((ch, i) => {
         if (ch === '-') return;
         const s = SYMBOLS[ch];
@@ -42,6 +46,12 @@ export function parsePhrase(spec: PhraseSpec): Phrase {
     });
   }
   if (spec.fillFrom !== undefined) bars[0]!.fillFrom = (spec.fillFrom - 1) * PPQ;
+  if (len !== BAR) {
+    for (const bar of bars) {
+      bar.len = len;
+      if (spec.time) bar.time = spec.time;
+    }
+  }
   bars.forEach((bar, i) => {
     // The hand that plays a flam or drag has left the cymbal for that stroke (and, for a drag, the sixteenth before it).
     const left = new Set(bar.notes.filter((n) => n.grace).flatMap((n) => (n.grace === 2 ? [n.tick, n.tick - 3] : [n.tick])));

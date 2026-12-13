@@ -1,5 +1,5 @@
 import { type BarStatus, LessonFlow } from '../core/flow.ts';
-import { BAR, type Bar, barMs, type Phrase, PPQ } from '../core/music.ts';
+import { type Bar, barLen, type Phrase, PPQ, tickToMs } from '../core/music.ts';
 import { type BarPick, type BarTake, type RawHit, type GradeOptions, gradeBar, type Hit, type Result, takeBar, type Tally, tally, usedHitIds } from '../core/scoring.ts';
 import { GRACE_GAP_MS } from '../core/scoring.ts';
 import { dropped as padDropped, hits as padHits } from '../input/input.ts';
@@ -12,6 +12,8 @@ export interface RunnerConfig {
   picks?: BarPick[];
   /** Play the written bars once, to listen to them. Nothing is graded. */
   demo: boolean;
+  /** Ticks between clicks: a quarter note unless the song counts in eighths. */
+  clickTicks?: number;
   grade: GradeOptions;
   latencyMs: number;
 }
@@ -63,7 +65,6 @@ const FINALIZE_DELAY_MS = 35;
 const RESCORE_MS = 60;
 /** Hits this close to a bar's edges can belong to it. */
 const CLAIM_MS = 130;
-const COUNT_IN_BEATS = 4;
 
 /**
  * Plays the click and grades what you play, one bar at a time. A bar is judged when it
@@ -92,7 +93,12 @@ export class Runner {
   private timer = 0;
   private offHits: () => void = () => {};
   private queued: (() => void)[] = [];
-  private nextBeat = -COUNT_IN_BEATS;
+  /** Where each bar starts, in ms from the first bar's start, and where the last one ends. */
+  private starts: number[] = [0];
+  private clicks: { ms: number; bar: boolean }[] = [];
+  private nextClick = 0;
+  private clickMs: number;
+  private countBeats: number;
   private demoSlot = 0;
   private scoredAt = 0;
   private dirty = true;
@@ -107,6 +113,15 @@ export class Runner {
   constructor(cfg: RunnerConfig) {
     this.cfg = cfg;
     this.flow = new LessonFlow(cfg.units);
+    const click = cfg.clickTicks ?? PPQ;
+    this.clickMs = tickToMs(click, cfg.bpm);
+    for (const bar of this.flow.bars) this.starts.push(this.starts.at(-1)! + tickToMs(barLen(bar), cfg.bpm));
+    // The count-in is one bar of clicks, the first one stressed, then each bar clicks the same way.
+    this.countBeats = Math.max(1, Math.round(barLen(this.flow.bars[0]!) / click));
+    for (let i = -this.countBeats; i < 0; i++) this.clicks.push({ ms: i * this.clickMs, bar: i === -this.countBeats });
+    this.flow.bars.forEach((bar, b) => {
+      for (let k = 0; k * click < barLen(bar); k++) this.clicks.push({ ms: this.starts[b]! + k * this.clickMs, bar: k === 0 });
+    });
     this.state = {
       phase: 'countin',
       count: null,
@@ -119,12 +134,8 @@ export class Runner {
     };
   }
 
-  private get beatMs() {
-    return 60000 / this.cfg.bpm;
-  }
-
-  private get slotMs() {
-    return barMs(this.cfg.bpm);
+  private slotMs(slot: number): number {
+    return this.starts[slot + 1]! - this.starts[slot]!;
   }
 
   /** Milliseconds from the start of the first bar, as heard. Negative during the count-in. */
@@ -141,7 +152,7 @@ export class Runner {
 
   begin(): void {
     const ctx = audio.ctx;
-    this.start = ctx.currentTime + START_DELAY_S + (COUNT_IN_BEATS * 60) / this.cfg.bpm;
+    this.start = ctx.currentTime + START_DELAY_S + (this.countBeats * this.clickMs) / 1000;
     this.origin = audio.perfTimeOf(this.start);
     this.timer = window.setInterval(() => this.schedule(), INTERVAL_MS);
     this.schedule();
@@ -164,7 +175,7 @@ export class Runner {
 
   /** End early. Reports how long you played and whether you played at all. */
   stop(): { seconds: number; played: boolean } {
-    const seconds = Math.max(0, (this.position() + COUNT_IN_BEATS * this.beatMs) / 1000);
+    const seconds = Math.max(0, (this.position() + this.countBeats * this.clickMs) / 1000);
     const played = this.hits.length > 0;
     this.halt();
     this.finished = true;
@@ -182,15 +193,16 @@ export class Runner {
   private schedule() {
     const ctx = audio.ctx;
     const spb = 60 / this.cfg.bpm;
-    while (!this.finished) {
-      const t = this.start + this.nextBeat * spb;
+    while (!this.finished && this.nextClick < this.clicks.length) {
+      const click = this.clicks[this.nextClick]!;
+      const t = this.start + click.ms / 1000;
       if (t > ctx.currentTime + LOOKAHEAD_S) break;
-      this.queued.push(audio.click(Math.max(t, ctx.currentTime), this.nextBeat % 4 === 0 ? 'bar' : 'beat'));
-      this.nextBeat++;
+      this.queued.push(audio.click(Math.max(t, ctx.currentTime), click.bar ? 'bar' : 'beat'));
+      this.nextClick++;
     }
     if (!this.cfg.demo) return;
     while (this.demoSlot < this.flow.bars.length) {
-      const t = this.start + this.demoSlot * spb * 4;
+      const t = this.start + this.starts[this.demoSlot]! / 1000;
       if (t > ctx.currentTime + LOOKAHEAD_S) break;
       for (const n of this.flow.bars[this.demoSlot]!.notes) {
         const when = t + (n.tick / PPQ) * spb;
@@ -210,7 +222,7 @@ export class Runner {
     if (this.finished) return;
     const pos = this.position();
     if (pos < 0) {
-      const count = Math.min(COUNT_IN_BEATS, Math.floor((pos + COUNT_IN_BEATS * this.beatMs) / this.beatMs) + 1);
+      const count = Math.min(this.countBeats, Math.floor((pos + this.countBeats * this.clickMs) / this.clickMs) + 1);
       if (count !== this.state.count) {
         this.state.count = count;
         this.emit();
@@ -222,31 +234,35 @@ export class Runner {
         this.state.count = null;
         this.emit();
       }
-      while (!this.finished && pos >= (this.slot + 1) * this.slotMs + FINALIZE_DELAY_MS) this.finalize();
+      while (!this.finished && pos >= this.starts[this.slot + 1]! + FINALIZE_DELAY_MS) this.finalize();
       if (this.finished) return;
       const now = performance.now();
       if (!this.cfg.demo && (this.dirty || now - this.scoredAt > RESCORE_MS)) {
         this.dirty = false;
         this.scoredAt = now;
-        const grade = gradeBar(this.flow.bars[this.index]!, this.relative(this.slot), this.cfg.bpm, this.cfg.grade, pos - this.cfg.latencyMs - this.slot * this.slotMs);
+        const grade = gradeBar(this.flow.bars[this.index]!, this.relative(this.slot), this.cfg.bpm, this.cfg.grade, pos - this.cfg.latencyMs - this.starts[this.slot]!);
         this.state.results[this.index] = grade.results;
         this.state.extras[this.index] = grade.extras;
         this.emit();
       }
-      const into = pos - this.slot * this.slotMs;
+      const into = pos - this.starts[this.slot]!;
+      const here = this.slotMs(this.slot);
+      const ticks = barLen(this.flow.bars[this.index]!);
       // The bar is judged a moment after it ends; meanwhile the playhead already moves on.
       const last = this.index + 1 >= this.flow.bars.length;
-      if (into < this.slotMs) this.onFrame(this.index, (into / this.slotMs) * BAR);
-      else this.onFrame(last ? this.index : this.index + 1, last ? BAR : ((into - this.slotMs) / this.slotMs) * BAR);
+      if (into < here) this.onFrame(this.index, (into / here) * ticks);
+      else if (last) this.onFrame(this.index, ticks);
+      else this.onFrame(this.index + 1, ((into - here) / this.slotMs(this.slot + 1)) * barLen(this.flow.bars[this.index + 1]!));
     }
     this.raf = requestAnimationFrame(this.frame);
   };
 
   /** Hits that may belong to a slot, with times measured from its start. */
   private relative(slot: number): Hit[] {
-    const from = slot * this.slotMs - CLAIM_MS;
-    const to = (slot + 1) * this.slotMs + CLAIM_MS;
-    return this.hits.filter((h) => !this.claimed.has(h.id!) && h.time >= from && h.time < to).map((h) => ({ ...h, time: h.time - slot * this.slotMs }));
+    const start = this.starts[slot]!;
+    const from = start - CLAIM_MS;
+    const to = this.starts[slot + 1]! + CLAIM_MS;
+    return this.hits.filter((h) => !this.claimed.has(h.id!) && h.time >= from && h.time < to).map((h) => ({ ...h, time: h.time - start }));
   }
 
   private finalize() {
@@ -311,7 +327,7 @@ export class Runner {
       tallies: this.tallies,
       take: this.take,
       raw: this.raw,
-      seconds: ((this.slot + 1) * this.slotMs + COUNT_IN_BEATS * this.beatMs) / 1000,
+      seconds: (this.starts[this.slot + 1]! + this.countBeats * this.clickMs) / 1000,
     });
   }
 }

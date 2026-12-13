@@ -108,6 +108,13 @@ const NAV: Record<string, JSX.Element> = {
     </>
   ),
   stats: <path d="M4 20h16M7 16v-4M12 16V7M17 16v-6" />,
+  songs: (
+    <>
+      <path d="M9 18V6l10-2v12" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="16" r="2.5" />
+    </>
+  ),
   settings: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" />,
   sun: (
     <>

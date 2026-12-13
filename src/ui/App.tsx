@@ -6,11 +6,13 @@ import { AccountMenu } from './AccountMenu.tsx';
 import { NavIcon } from './icons.tsx';
 import { Practice } from './Practice.tsx';
 import { Settings } from './Settings.tsx';
+import { Songs } from './Songs.tsx';
 import { Stats } from './Stats.tsx';
 import { useMidi } from './useMidi.ts';
 
 const PAGES = [
   ['practice', 'Practice'],
+  ['songs', 'Songs'],
   ['stats', 'Stats'],
   ['settings', 'Settings'],
 ] as const;
@@ -104,6 +106,7 @@ export function App() {
         {store.dropped() && <p class="notice" role="alert">{t('Your browser ran out of space, so the stroke recordings of your older lessons were removed to keep saving. Export a copy to keep the rest.')}</p>}
         {store.unsaved() && <p class="notice" role="alert">{t('Your browser could not save your progress. Export a copy from Settings so you do not lose it.')}</p>}
         {page === 'practice' && <Practice />}
+        {page === 'songs' && <Songs />}
         {page === 'stats' && <Stats />}
         {page === 'settings' && <Settings />}
       </main>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BarStatus } from '../core/flow.ts';
-import { BAR, type Bar, barMs, type Instrument, PPQ } from '../core/music.ts';
+import { BAR, type Bar, barLen, barMs, type Instrument, parseTime } from '../core/music.ts';
 import { spellBar } from '../core/notation.ts';
 import type { Hit, Result } from '../core/scoring.ts';
 import { t } from '../i18n/index.ts';
@@ -41,6 +41,8 @@ const STAFF_ORDER: Instrument[] = ['pedal', 'kick', 'floor', 'snare', 'tom2', 't
 const ROW_H = 118;
 /** Where a stave starts within its row. Its top line is 40 below this. */
 const STAVE_Y = 20;
+/** Extra room above each line for the names of parts, when there are any. */
+const LABEL_GAP = 16;
 const CLEF_W = 72;
 /** Four bars to a line from this width, two from WIDE_PX, and one below that so the notes stay readable. */
 const FULL_PX = 860;
@@ -53,8 +55,11 @@ interface Geometry {
   width: number;
   height: number;
   scale: number;
-  bars: { index: number; x: number; w: number; row: number; anchors: { tick: number; x: number }[] }[];
+  /** `len` is the bar's length in ticks and `beat` the ticks between beats. */
+  bars: { index: number; x: number; w: number; row: number; len: number; beat: number; anchors: { tick: number; x: number }[] }[];
   markers: { key: string; x: number; y: number }[];
+  /** Extra height above each line, for part names. */
+  gap: number;
 }
 
 let loading: Promise<VF> | null = null;
@@ -64,7 +69,7 @@ const loadVexFlow = () =>
     return vf;
   }));
 
-function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[], pixels: number, perRow: number): Geometry {
+function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[], pixels: number, perRow: number, gap: number): Geometry {
   const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, Dot, Articulation, Annotation, Parenthesis, ModifierPosition, GraceNote, GraceNoteGroup } = vf;
   host.replaceChildren();
   const ink = getComputedStyle(host).getPropertyValue('--notation').trim() || '#191919';
@@ -72,23 +77,42 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
   const renderer = new Renderer(host, Renderer.Backends.SVG);
   const scale = scaleFor(perRow);
   const width = pixels / scale;
-  const height = Math.ceil(shown.length / perRow) * ROW_H;
+  const height = Math.ceil(shown.length / perRow) * (ROW_H + gap);
   renderer.resize(width, height);
   const context = renderer.getContext();
   context.setFillStyle(ink);
   context.setStrokeStyle(ink);
 
   const barW = (width - 20 - CLEF_W) / perRow;
-  const geometry: Geometry = { width, height, scale, bars: [], markers: [] };
+  const geometry: Geometry = { width, height, scale, bars: [], markers: [], gap };
+
+  // A bar is as wide as it is long, so the playhead keeps one speed across a short bar. A full line of equal bars
+  // splits evenly; a line that isn't full borrows the scale of the one before it.
+  const xs: number[] = [];
+  const ws: number[] = [];
+  let unit = 0;
+  for (let from = 0; from < shown.length; from += perRow) {
+    const lens = shown.slice(from, from + perRow).map((s) => barLen(s.bar));
+    if (lens.length === perRow || !unit) unit = (barW * lens.length) / lens.reduce((a, b) => a + b, 0);
+    let at = 10;
+    lens.forEach((len, c) => {
+      const w = unit * len + (c === 0 ? CLEF_W : 0);
+      xs.push(at);
+      ws.push(w);
+      at += w;
+    });
+  }
 
   shown.forEach(({ index, bar }, k) => {
     const row = Math.floor(k / perRow);
     const col = k % perRow;
-    const w = col === 0 ? barW + CLEF_W : barW;
-    const x = col === 0 ? 10 : 10 + CLEF_W + col * barW;
-    const stave = new Stave(x, row * ROW_H + STAVE_Y, w);
+    const w = ws[k]!;
+    const x = xs[k]!;
+    const stave = new Stave(x, row * (ROW_H + gap) + gap + STAVE_Y, w);
     if (col === 0) stave.addClef('percussion');
-    if (col === 0 && row === 0) stave.addTimeSignature('4/4');
+    const sig = parseTime(bar.time ?? '4/4')!;
+    // The signature is written first, and again wherever it changes.
+    if (k === 0 || (shown[k - 1]!.bar.time ?? '4/4') !== sig.text) stave.addTimeSignature(sig.text);
     stave.setStyle(inked);
     stave.setContext(context).draw();
 
@@ -97,7 +121,7 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
     const placed: { tick: number; note: InstanceType<VF['StaveNote']>; chord: Bar['notes'] }[] = [];
     const timeline: { tick: number; note: InstanceType<VF['StaveNote']> }[] = [];
 
-    const tickables = spellBar(bar.notes, 0).flatMap((group) => {
+    const tickables = spellBar(bar.notes, 0, sig.groups).flatMap((group) => {
       const staveNotes = group.symbols.map((symbol) => {
         const chord = [...symbol.notes].sort((a, b) => STAFF_ORDER.indexOf(a.inst) - STAFF_ORDER.indexOf(b.inst));
         const rest = chord.length === 0;
@@ -130,7 +154,8 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
           staveNote.addModifier(new Annotation('o').setVerticalJustification(Annotation.VerticalJustify.TOP), 0);
         }
         if (!rest) placed.push({ tick: symbol.tick, note: staveNote, chord });
-        timeline.push({ tick: symbol.tick, note: staveNote });
+        // A rest for the whole bar sits in the middle of it; the playhead starts at the bar's edge instead.
+        if (symbol.duration !== 'w') timeline.push({ tick: symbol.tick, note: staveNote });
         return staveNote;
       });
       if (group.triplet) tuplets.push(new Tuplet(staveNotes, { numNotes: 3, notesOccupied: 2 }));
@@ -139,7 +164,7 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
       return staveNotes;
     });
 
-    const voice = new Voice({ numBeats: 4, beatValue: 4 }).setMode(Voice.Mode.SOFT);
+    const voice = new Voice(sig.len === BAR ? { numBeats: 4, beatValue: 4 } : { numBeats: sig.len / 6, beatValue: 8 }).setMode(Voice.Mode.SOFT);
     voice.addTickables(tickables);
     new Formatter().joinVoices([voice]).format([voice], Math.max(20, stave.getNoteEndX() - stave.getNoteStartX() - 14));
     voice.draw(context, stave);
@@ -160,18 +185,18 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
       const ys = note.getYs();
       chord.forEach((n, i) => geometry.markers.push({ key: `${index}:${n.tick}:${n.inst}`, x: note.getAbsoluteX() + 5, y: ys[i]! }));
     }
-    geometry.bars.push({ index, x, w, row, anchors });
+    geometry.bars.push({ index, x, w, row, len: sig.len, beat: sig.pulse, anchors });
   });
   // A bar ends where the next one's first symbol is, so the playhead crosses the barline without
   // slowing down. At the end of a line it carries on at the bar's own pace, up to the barline.
   geometry.bars.forEach((b, k) => {
     const next = geometry.bars[k + 1];
     const last = b.anchors.at(-1)!;
-    if (next && next.row === b.row) b.anchors.push({ tick: BAR, x: next.anchors[0]!.x });
+    if (next && next.row === b.row) b.anchors.push({ tick: b.len, x: next.anchors[0]!.x });
     else {
       const first = b.anchors[0]!;
-      const pace = last.tick > first.tick ? (last.x - first.x) / (last.tick - first.tick) : (b.w - 20) / BAR;
-      b.anchors.push({ tick: BAR, x: Math.min(b.x + b.w - 2, last.x + pace * (BAR - last.tick)) });
+      const pace = last.tick > first.tick ? (last.x - first.x) / (last.tick - first.tick) : (b.w - 20) / b.len;
+      b.anchors.push({ tick: b.len, x: Math.min(b.x + b.w - 2, last.x + pace * (b.len - last.tick)) });
     }
   });
   const svg = host.querySelector('svg');
@@ -200,10 +225,19 @@ export interface StaffProps {
   /** Flash the bar being played on every beat. */
   /** The staff registers a function here that moves its playhead. */
   playhead: { current: ((bar: number, tick: number | null) => void) | null };
+  /** Songs: the bars picked to be played, first and last, and a way to pick them. */
+  selection?: [number, number] | null;
+  onPick?: (bar: number, extend: boolean) => void;
+  /** A name written over the first bar of a part, by bar. */
+  labels?: Record<number, string>;
+  /** Songs: the staff registers a function here that scrolls a bar into view. */
+  reveal?: { current: ((bar: number) => void) | null };
+  /** Songs: scroll to keep the bar being played in view. */
+  follow?: boolean;
 }
 
 /** The whole lesson, four bars to a line on a wide screen. A phone shows the bar being played and the three after it. */
-export function Staff({ bars, pointer, status, results, extras, bpm, playing, playhead }: StaffProps) {
+export function Staff({ bars, pointer, status, results, extras, bpm, playing, playhead, selection, onPick, labels, reveal, follow }: StaffProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const line = useRef<SVGLineElement>(null);
@@ -245,7 +279,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
     loadVexFlow()
       .then((vf) => {
         if (cancelled || !host.current) return;
-        const g = draw(vf, host.current, shown, width, perRow);
+        const g = draw(vf, host.current, shown, width, perRow, labels ? LABEL_GAP : 0);
         geometry.current = g;
         setLayout(g);
         setError('');
@@ -259,6 +293,24 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
     };
   }, [bars, bars.length, first, width, perRow, theme]);
 
+  const followed = useRef(-1);
+  useEffect(() => {
+    if (!reveal) return;
+    /** Scroll so the line of this bar sits a third of the way down the window. */
+    reveal.current = (bar) => {
+      const g = geometry.current;
+      const b = g?.bars.find((x) => x.index === bar);
+      if (!g || !b || !host.current) return;
+      const top = host.current.getBoundingClientRect().top + window.scrollY + (b.row * (ROW_H + g.gap) + g.gap + STAVE_Y) * g.scale;
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: Math.max(0, top - window.innerHeight * 0.3), behavior: calm ? 'auto' : 'smooth' });
+      followed.current = b.row;
+    };
+    return () => {
+      reveal.current = null;
+    };
+  });
+
   useEffect(() => {
     playhead.current = (bar, tick) => {
       const g = geometry.current;
@@ -269,20 +321,22 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
       if (!b || tick === null) {
         el.style.display = 'none';
         lit.style.display = 'none';
+        if (!playing) followed.current = -1;
         return;
       }
+      if (follow && b.row !== followed.current) reveal?.current?.(bar);
       const x = xAt(b.anchors, tick);
-      const top = b.row * ROW_H + STAVE_Y;
+      const top = b.row * (ROW_H + g.gap) + g.gap + STAVE_Y;
       el.style.display = '';
       el.setAttribute('x1', String(x));
       el.setAttribute('x2', String(x));
       el.setAttribute('y1', String(top - 20));
       el.setAttribute('y2', String(top + 70));
       // The first fifth of every beat, the first one brighter.
-      const on = tick % PPQ < PPQ * 0.2;
+      const on = tick % b.beat < b.beat * 0.2;
       lit.style.display = on ? '' : 'none';
       if (!on) return;
-      lit.classList.toggle('downbeat', tick < PPQ);
+      lit.classList.toggle('downbeat', tick < b.beat);
       lit.setAttribute('x', String(b.x));
       lit.setAttribute('y', String(top - 16));
       lit.setAttribute('width', String(b.w));
@@ -298,18 +352,24 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
   return (
     <div class="staff" ref={wrap} data-testid="staff">
       {error && <p class="notice">{error}</p>}
-      <div class="staff-inner" style={{ height: layout ? layout.height * layout.scale : Math.ceil(count / perRow) * ROW_H * scaleFor(perRow) }}>
+      <div class="staff-inner" style={{ height: layout ? layout.height * layout.scale : Math.ceil(count / perRow) * (ROW_H + (labels ? LABEL_GAP : 0)) * scaleFor(perRow) }}>
         <div ref={host} />
         {layout && (
           <svg class="staff-overlay" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width * layout.scale} height={layout.height * layout.scale} aria-hidden="true">
             {layout.bars.map((b) => {
               const current = playing && b.index === pointer;
               const s = status[b.index];
-              const top = b.row * ROW_H + STAVE_Y;
+              const rowY = b.row * (ROW_H + layout.gap);
+              const top = rowY + layout.gap + STAVE_Y;
+              const picked = selection && b.index >= selection[0] && b.index <= selection[1];
               return (
                 <g key={b.index}>
+                  {picked && <rect class="bar-picked" x={b.x} y={top - 16} width={b.w} height={98} rx={6} />}
                   {current && <rect class="bar-now" x={b.x} y={top - 16} width={b.w} height={98} rx={6} />}
-                  <text class="bar-number" x={b.x + 4} y={top - 6}>{b.index + 1}</text>
+                  <text class="bar-number" x={b.x + 4} y={layout.gap ? rowY + 12 : top - 6}>{b.index + 1}{labels?.[b.index] ? ` · ${labels[b.index]}` : ''}</text>
+                  {onPick && (
+                    <rect class="bar-hit" x={b.x} y={top - 16} width={b.w} height={98} onClick={(e) => onPick(b.index, e.shiftKey)} />
+                  )}
                   {s === 'pass' && <text class="bar-mark pass" x={b.x + b.w - 8} y={top - 4} text-anchor="end">✓</text>}
                   {s === 'fail' && <text class="bar-mark fail" x={b.x + b.w - 8} y={top - 4} text-anchor="end">✗</text>}
                 </g>
@@ -322,8 +382,8 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
             })}
             {layout.bars.flatMap((b) =>
               (extras[b.index] ?? []).map((h) => {
-                const x = xAt(b.anchors, (h.time / barMs(bpm)) * BAR);
-                const y = b.row * ROW_H + padY(h.inst);
+                const x = xAt(b.anchors, (h.time / barMs(bpm, b.len)) * b.len);
+                const y = b.row * (ROW_H + layout.gap) + layout.gap + padY(h.inst);
                 return <path key={`x${b.index}:${h.id ?? h.time}`} class="mark extra" d={`M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`} />;
               }),
             )}
