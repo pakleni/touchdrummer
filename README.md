@@ -139,7 +139,7 @@ sign-in and sync. The app works fully without it, and a device that never signs 
 - Sign-in: `POST /api/auth/google`, `GET /api/me`, `POST /api/auth/logout`, `DELETE /api/account`
 - Usage: `POST /api/event` adds to anonymous daily totals (opens, lessons and seconds, skills mastered, and the
   server's own sign-in and delete counts). Only a fixed list of names and details is accepted, nothing identifies a
-  person, and the app sends nothing when the browser says Do Not Track. `npm run stats` (in `server/`) prints them.
+  person, and the app sends nothing when the browser says Do Not Track. `npm run stats` (in `server/`) prints them from the live database.
 - Sync: `GET /api/data` and `PUT /api/data`, one JSON document per person with a version, so a device that is
   behind is refused (409) instead of overwriting a newer save. Stroke recordings and kit settings are never sent.
 

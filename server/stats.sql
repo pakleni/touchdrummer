@@ -4,7 +4,7 @@
 SELECT day,
   SUM(CASE WHEN event = 'app_open' THEN count END) AS opens,
   SUM(CASE WHEN event = 'lesson_finished' THEN count END) AS lessons,
-  SUM(CASE WHEN event = 'lesson_finished' THEN total END) / 60 AS minutes
+  ROUND(SUM(CASE WHEN event = 'lesson_finished' THEN total END) / 60.0, 1) AS minutes
 FROM daily_counts WHERE day >= date('now', '-14 day') GROUP BY day ORDER BY day DESC;
 
 -- Accounts, and how many were active in the last 7 and 30 days.
