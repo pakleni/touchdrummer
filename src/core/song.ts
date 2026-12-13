@@ -163,6 +163,23 @@ export function playOrder(song: Song, only: number | null = null): Played[] {
   return out;
 }
 
+/** What "Copy a template" puts on the clipboard: a small valid song to edit. */
+export const TEMPLATE = JSON.stringify(
+  {
+    format: SONG_FORMAT,
+    version: SONG_VERSION,
+    title: 'My groove',
+    bpm: 90,
+    time: '4/4',
+    sections: [
+      { name: 'Verse', repeat: 2, bars: [{ hihat: 'xxxxxxxx', snare: '--x---x-', kick: 'x---x---' }] },
+      { name: 'Fill', bars: [{ hihat: 'xxxx----', snare: '--x-xxxx', kick: 'x-------' }] },
+    ],
+  },
+  null,
+  2,
+);
+
 /** A small original example for an empty library: one 6/8 song with a 3/8 bar in it. */
 export const EXAMPLES: string[] = [
   JSON.stringify({

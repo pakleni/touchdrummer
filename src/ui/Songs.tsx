@@ -4,7 +4,7 @@ import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts
 import { type BarStatus } from '../core/flow.ts';
 import { PPQ } from '../core/music.ts';
 import { MAX_BPM, MIN_BPM, toleranceAt } from '../core/progress.ts';
-import { EXAMPLES, type Played, playOrder } from '../core/song.ts';
+import { EXAMPLES, type Played, playOrder, TEMPLATE } from '../core/song.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
 import { rich, t, tn } from '../i18n/index.ts';
 import { store } from '../store.ts';
@@ -17,6 +17,8 @@ interface Finished {
   status: BarStatus[];
   order: Played[];
 }
+
+const GUIDE = 'https://github.com/pakleni/touchdrummer/blob/main/docs/song-format.md';
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'song';
 
@@ -32,6 +34,20 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [pasting, setPasting] = useState(false);
   const [text, setText] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  // If the clipboard is not available, the template goes into the paste box instead.
+  const copy = () =>
+    navigator.clipboard
+      .writeText(TEMPLATE)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {
+        setPasting(true);
+        setText(TEMPLATE);
+      });
 
   const add = (source: string, name = t('This file')) => {
     const r = songs.add(source);
@@ -64,6 +80,12 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
           <button type="button" onClick={() => setPasting(!pasting)}>{pasting ? t('Cancel') : t('Paste JSON')}</button>
         </div>
       </div>
+
+      <p class="song-hint song-links">
+        <a href={GUIDE} target="_blank" rel="noopener">{t('Format guide')}</a>
+        {' · '}
+        <button type="button" class="link" onClick={() => void copy()}>{copied ? t('Copied') : t('Copy a template')}</button>
+      </p>
 
       {pasting && (
         <div class="song-paste">

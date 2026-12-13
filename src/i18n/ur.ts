@@ -346,4 +346,7 @@ export const ur: Dict = {
   '{ms} ms early on average': 'اوسطاً {ms} ms پہلے',
   'That file is too big to be a song.': 'یہ فائل گانے کے لیے بہت بڑی ہے۔',
   'You can keep up to {n} songs. Delete one first.': 'آپ {n} گانوں تک رکھ سکتے ہیں۔ پہلے ایک حذف کریں۔',
+  'Format guide': 'فارمیٹ گائیڈ',
+  'Copy a template': 'ٹیمپلیٹ کاپی کریں',
+  'Copied': 'کاپی ہو گیا',
 };

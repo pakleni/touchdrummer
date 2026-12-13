@@ -356,4 +356,7 @@ export const ar: Dict = {
   '{n} bars|many': '{n} مازورة',
   '{n} sections|two': 'قسمان',
   '{n} sections|many': '{n} قسمًا',
+  'Format guide': 'دليل الصيغة',
+  'Copy a template': 'نسخ قالب',
+  'Copied': 'تم النسخ',
 };

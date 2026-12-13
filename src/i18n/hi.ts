@@ -346,4 +346,7 @@ export const hi: Dict = {
   '{ms} ms early on average': 'औसतन {ms} ms जल्दी',
   'That file is too big to be a song.': 'यह फ़ाइल गाने के लिए बहुत बड़ी है।',
   'You can keep up to {n} songs. Delete one first.': 'आप {n} गाने तक रख सकते हैं। पहले एक हटाएँ।',
+  'Format guide': 'फ़ॉर्मेट गाइड',
+  'Copy a template': 'टेम्पलेट कॉपी करें',
+  'Copied': 'कॉपी हो गया',
 };

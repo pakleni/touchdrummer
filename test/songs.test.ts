@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BAR, parseTime } from '../src/core/music.ts';
 import { spellBar } from '../src/core/notation.ts';
-import { EXAMPLES, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION } from '../src/core/song.ts';
+import { EXAMPLES, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, TEMPLATE } from '../src/core/song.ts';
 import { isBlank, MAX_SONGS, payloadOf } from '../src/core/sync.ts';
 import { newProgress } from '../src/core/progress.ts';
 
@@ -77,8 +77,15 @@ test('a bar that cannot be played with two hands and two feet is refused', () =>
   assert.ok(errorsOf(song({ sections: [{ bars: [{ hihat: 'x', snare: 'x', tom1: 'x', tom2: 'x', floor: 'x' }] }] })).some((e) => e.includes('two hands')));
 });
 
-test('the built-in examples are valid', () => {
-  for (const text of EXAMPLES) assert.ok(parseSong(text).ok);
+test('the built-in examples and the template are valid', () => {
+  for (const text of [...EXAMPLES, TEMPLATE]) assert.ok(parseSong(text).ok);
+});
+
+test('every example in the format guide is a song the app opens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const guide = readFileSync(new URL('../docs/song-format.md', import.meta.url), 'utf8');
+  const [whole] = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!);
+  assert.ok(parseSong(whole!).ok);
 });
 
 test('6/8 is written as two groups of three eighths', () => {

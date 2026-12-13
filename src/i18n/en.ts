@@ -368,4 +368,7 @@ export const en = {
   '{ms} ms early on average': '{ms} ms early on average',
   'That file is too big to be a song.': 'That file is too big to be a song.',
   'You can keep up to {n} songs. Delete one first.': 'You can keep up to {n} songs. Delete one first.',
+  'Format guide': 'Format guide',
+  'Copy a template': 'Copy a template',
+  'Copied': 'Copied',
 };

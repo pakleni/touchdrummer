@@ -345,4 +345,7 @@ export const zh: Dict = {
   '{ms} ms early on average': '平均早了 {ms} 毫秒',
   'That file is too big to be a song.': '这个文件太大，不能作为歌曲。',
   'You can keep up to {n} songs. Delete one first.': '最多可以保存 {n} 首歌曲。请先删除一首。',
+  'Format guide': '格式说明',
+  'Copy a template': '复制模板',
+  'Copied': '已复制',
 };

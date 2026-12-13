@@ -353,4 +353,7 @@ export const es: Dict = {
   '{ms} ms early on average': '{ms} ms pronto de media',
   'That file is too big to be a song.': 'Ese archivo es demasiado grande para ser una canción.',
   'You can keep up to {n} songs. Delete one first.': 'Puedes guardar hasta {n} canciones. Elimina una primero.',
+  'Format guide': 'Guía del formato',
+  'Copy a template': 'Copiar una plantilla',
+  'Copied': 'Copiado',
 };

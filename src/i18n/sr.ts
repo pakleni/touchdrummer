@@ -363,4 +363,7 @@ export const sr: Dict = {
   'You can keep up to {n} songs. Delete one first.': 'Možeš da čuvaš do {n} pesama. Prvo obriši jednu.',
   '{n} bars|few': '{n} takta',
   '{n} sections|few': '{n} dela',
+  'Format guide': 'Vodič kroz format',
+  'Copy a template': 'Kopiraj šablon',
+  'Copied': 'Kopirano',
 };

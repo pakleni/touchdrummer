@@ -365,4 +365,7 @@ export const ru: Dict = {
   'You can keep up to {n} songs. Delete one first.': 'Можно хранить до {n} песен. Сначала удали одну.',
   '{n} bars|few': '{n} такта',
   '{n} sections|few': '{n} части',
+  'Format guide': 'Описание формата',
+  'Copy a template': 'Скопировать шаблон',
+  'Copied': 'Скопировано',
 };

@@ -346,4 +346,7 @@ export const bn: Dict = {
   '{ms} ms early on average': 'গড়ে {ms} ms আগে',
   'That file is too big to be a song.': 'এই ফাইল গানের জন্য খুব বড়।',
   'You can keep up to {n} songs. Delete one first.': 'আপনি সর্বোচ্চ {n}টি গান রাখতে পারবেন। আগে একটি মুছুন।',
+  'Format guide': 'ফরম্যাট গাইড',
+  'Copy a template': 'টেমপ্লেট কপি করুন',
+  'Copied': 'কপি হয়েছে',
 };
