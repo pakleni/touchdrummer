@@ -4,6 +4,7 @@ import { BAR, parseTime } from '../src/core/music.ts';
 import { spellBar } from '../src/core/notation.ts';
 import { EXAMPLES, MAX_BARS_PLAYED, MAX_BARS_WRITTEN, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, TEMPLATE, tempoRange } from '../src/core/song.ts';
 import { gradeBar } from '../src/core/scoring.ts';
+import { unplayable } from '../src/core/elements.ts';
 import { fitSongs, isBlank, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, payloadOf } from '../src/core/sync.ts';
 import { newProgress } from '../src/core/progress.ts';
 
@@ -84,6 +85,27 @@ test('a bar that cannot be played with two hands and two feet still opens, with 
   const notes = playOrder(p.song)[0]!.bar.notes;
   assert.deepEqual(notes.filter((n) => !n.optional).map((n) => n.inst).sort(), ['floor', 'snare'], 'the cymbal goes first, then pads until two hands are left');
   assert.ok(parseSong(song()).ok && (parseSong(song()) as { warnings: string[] }).warnings.length === 0);
+});
+
+test('a flam or drag takes a hand, so the strokes it crowds out become optional', () => {
+  const optional = (bar: Record<string, string>) => {
+    const p = parseSong(song({ sections: [{ bars: [bar] }] }));
+    assert.ok(p.ok);
+    if (!p.ok) return { optional: [], rest: null };
+    const { bar: made } = playOrder(p.song)[0]!;
+    assert.equal(p.warnings.length, 1);
+    const rest = unplayable({ ...made, notes: made.notes.filter((n) => !n.optional) });
+    return { optional: made.notes.filter((n) => n.optional).map((n) => `${n.inst}@${n.tick}`), rest };
+  };
+  const crash = optional({ crash: 'x-------', snare: 'f-------' });
+  assert.deepEqual(crash.optional, ['crash@0'], 'the crash gives way and the flam is played');
+  assert.equal(crash.rest, null);
+  const toms = optional({ hihat: 'xxxxxxxx', snare: '--f---f-', tom1: '--x-----' });
+  assert.ok(toms.optional.includes('tom1@12'), JSON.stringify(toms.optional));
+  assert.equal(toms.rest, null, 'what is left can be played');
+  const drag = optional({ snare: '-d------', tom1: 'xx------', tom2: 'x-------' });
+  assert.ok(drag.optional.length > 0, 'a drag also takes the sixteenth before it');
+  assert.equal(drag.rest, null);
 });
 
 test('an optional stroke counts when it is played and is let off when it is missed', () => {

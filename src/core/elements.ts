@@ -248,12 +248,20 @@ export function impossible(bar: Bar): Note[] {
     if (!why) break;
     const before = out.length;
     if (why.startsWith('more than two hands')) {
-      for (const notes of Map.groupBy(left, (n) => n.tick).values()) {
+      // A flam or drag takes a hand too, and a drag also the sixteenth before, as unplayable() counts them.
+      const graced = new Map<number, number>();
+      for (const n of left) {
+        if (!n.grace) continue;
+        graced.set(n.tick, (graced.get(n.tick) ?? 0) + 1);
+        if (n.grace === 2) graced.set(n.tick - 3, (graced.get(n.tick - 3) ?? 0) + 1);
+      }
+      for (const [tick, notes] of Map.groupBy(left, (n) => n.tick)) {
         const hands = notes.filter((n) => !FEET.includes(n.inst));
-        if (hands.length <= 2) continue;
+        const over = hands.length + (graced.get(tick) ?? 0) - 2;
+        if (over <= 0) continue;
         // Cymbals give way first, then the pads with the fewest strokes in the bar.
         const order = hands.sort((a, b) => Number(CYMBALS.includes(b.inst)) - Number(CYMBALS.includes(a.inst)) || count(left, a.inst) - count(left, b.inst));
-        drop(order.slice(0, hands.length - 2));
+        drop(order.slice(0, over));
       }
     } else if (why.startsWith('an open and a closed')) {
       const ticks = new Set(left.filter((n) => n.inst === 'hihat').map((n) => n.tick));
