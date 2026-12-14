@@ -359,6 +359,8 @@ export const sr: Dict = {
   '{ms} ms early on average': 'u proseku {ms} ms ranije',
   'That file is too big to be a song.': 'Ova datoteka je prevelika za pesmu.',
   'You can keep up to {n} songs. Delete one first.': 'Možeš da čuvaš do {n} pesama. Prvo obriši jednu.',
+  'Your songs have used up their space. Delete one first.': 'Tvoje pesme su potrošile svoj prostor. Prvo obriši jednu.',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': '{name} je dodata. Neki taktovi traže više od dve ruke ili duplu pedalu, pa se udarci do kojih tu niko ne može da stigne ne računaju kao promašaji:',
   '{n} bars|few': '{n} takta',
   '{n} sections|few': '{n} dela',
   'Format guide': 'Vodič kroz format',

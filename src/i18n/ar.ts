@@ -350,6 +350,8 @@ export const ar: Dict = {
   '{ms} ms early on average': 'مبكّر {ms} م‌ث في المتوسط',
   'That file is too big to be a song.': 'هذا الملف أكبر من أن يكون أغنية.',
   'You can keep up to {n} songs. Delete one first.': 'يمكنك الاحتفاظ بما يصل إلى {n} أغنية. احذف واحدة أولًا.',
+  'Your songs have used up their space. Delete one first.': 'استهلكت أغانيك المساحة المتاحة لها. احذف واحدة أولًا.',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': 'أُضيفت {name}. بعض المازورات تحتاج أكثر من يدين أو دواسة مزدوجة، لذا لا تُحسب الضربات التي لا يمكن الوصول إليها هناك أخطاءً:',
   '{n} bars|two': 'مازورتان',
   '{n} bars|many': '{n} مازورة',
   '{n} sections|two': 'قسمان',

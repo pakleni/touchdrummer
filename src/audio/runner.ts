@@ -6,6 +6,7 @@ import { dropped as padDropped, hits as padHits } from '../input/input.ts';
 import { audio } from './engine.ts';
 
 export interface RunnerConfig {
+  /** Quarter notes a minute, for every bar that doesn't give its own (songs can). */
   bpm: number;
   units: Phrase[];
   /** Why each bar is there, to be kept with how it was played. */
@@ -106,6 +107,7 @@ export class Runner {
   private starts: number[] = [0];
   private clicks: { ms: number; bar: boolean }[] = [];
   private nextClick = 0;
+  /** The count-in's click: the first bar's. */
   private clickMs: number;
   private countBeats: number;
   private demoSlot = 0;
@@ -134,8 +136,8 @@ export class Runner {
     this.barPlays = this.flow.bars.map(() => 0);
     this.barClean = this.flow.bars.map(() => 0);
     const click = cfg.clickTicks ?? PPQ;
-    this.clickMs = tickToMs(click, cfg.bpm);
-    for (const bar of this.flow.bars) this.starts.push(this.starts.at(-1)! + tickToMs(barLen(bar), cfg.bpm));
+    this.clickMs = tickToMs(click, this.bpmOf(this.flow.bars[0]!));
+    for (const bar of this.flow.bars) this.starts.push(this.starts.at(-1)! + tickToMs(barLen(bar), this.bpmOf(bar)));
     this.total = this.starts.at(-1)!;
     // The count-in is one bar of clicks, the first one stressed, then each bar clicks the same way.
     this.countBeats = cfg.countIn === false ? 0 : Math.max(1, Math.round(barLen(this.flow.bars[0]!) / click));
@@ -154,11 +156,17 @@ export class Runner {
     };
   }
 
+  /** A bar's tempo in quarter notes a minute: its own, or the lesson's. */
+  private bpmOf(bar: Bar): number {
+    return bar.bpm ?? this.cfg.bpm;
+  }
+
   /** The clicks of one pass round the bars. */
   private addClicks(pass: number) {
     const click = this.cfg.clickTicks ?? PPQ;
     this.flow.bars.forEach((bar, b) => {
-      for (let k = 0; k * click < barLen(bar); k++) this.clicks.push({ ms: pass * this.total + this.starts[b]! + k * this.clickMs, bar: k === 0 });
+      const ms = tickToMs(click, this.bpmOf(bar));
+      for (let k = 0; k * click < barLen(bar); k++) this.clicks.push({ ms: pass * this.total + this.starts[b]! + k * ms, bar: k === 0 });
     });
     this.clickPass = pass;
   }
@@ -228,7 +236,6 @@ export class Runner {
 
   private schedule() {
     const ctx = audio.ctx;
-    const spb = 60 / this.cfg.bpm;
     while (!this.finished) {
       // Going round again: write out the next pass's clicks as the last of this one is reached.
       if (this.nextClick >= this.clicks.length) {
@@ -245,7 +252,9 @@ export class Runner {
     while (this.demoSlot < this.flow.bars.length) {
       const t = this.start + this.starts[this.demoSlot]! / 1000;
       if (t > ctx.currentTime + LOOKAHEAD_S) break;
-      for (const n of this.flow.bars[this.demoSlot]!.notes) {
+      const bar = this.flow.bars[this.demoSlot]!;
+      const spb = 60 / this.bpmOf(bar);
+      for (const n of bar.notes) {
         const when = t + (n.tick / PPQ) * spb;
         for (let g = 1; g <= (n.grace ?? 0); g++) this.queued.push(audio.drum(n.inst, when - ((n.grace! - g + 1) * GRACE_GAP_MS) / 1000, 'normal'));
         this.queued.push(audio.drum(n.inst, Math.max(when, ctx.currentTime), n.dyn));
@@ -282,7 +291,8 @@ export class Runner {
       if (!this.cfg.demo && (this.dirty || now - this.scoredAt > RESCORE_MS)) {
         this.dirty = false;
         this.scoredAt = now;
-        const grade = gradeBar(this.flow.bars[this.index]!, this.relative(this.slot), this.cfg.bpm, this.cfg.grade, pos - this.cfg.latencyMs - this.at(this.slot));
+        const bar = this.flow.bars[this.index]!;
+        const grade = gradeBar(bar, this.relative(this.slot), this.bpmOf(bar), this.cfg.grade, pos - this.cfg.latencyMs - this.at(this.slot));
         this.state.results[this.index] = grade.results;
         this.state.extras[this.index] = grade.extras;
         this.emit();
@@ -313,7 +323,7 @@ export class Runner {
     const bar = this.flow.bars[this.index]!;
     let passed = true;
     if (!this.cfg.demo) {
-      const grade = gradeBar(bar, this.relative(this.slot), this.cfg.bpm, this.cfg.grade);
+      const grade = gradeBar(bar, this.relative(this.slot), this.bpmOf(bar), this.cfg.grade);
       passed = grade.passed;
       // A hit this bar used, even as a wrong pad, is not for the next bar to count again.
       for (const id of usedHitIds(grade.results)) this.claimed.add(id);

@@ -345,6 +345,8 @@ export const bn: Dict = {
   '{ms} ms early on average': 'গড়ে {ms} ms আগে',
   'That file is too big to be a song.': 'এই ফাইল গানের জন্য খুব বড়।',
   'You can keep up to {n} songs. Delete one first.': 'আপনি সর্বোচ্চ {n}টি গান রাখতে পারবেন। আগে একটি মুছুন।',
+  'Your songs have used up their space. Delete one first.': 'আপনার গানগুলো তাদের জায়গা শেষ করে ফেলেছে। আগে একটি মুছুন।',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': '{name} যোগ করা হয়েছে। কিছু বারে দুই হাতের বেশি বা ডাবল প্যাডেল লাগে, তাই সেখানে যে স্ট্রোকগুলো কেউ পৌঁছাতে পারে না সেগুলো ভুল হিসেবে গোনা হয় না:',
   'Format guide': 'ফরম্যাট গাইড',
   'Copy a template': 'টেমপ্লেট কপি করুন',
   'Copied': 'কপি হয়েছে',

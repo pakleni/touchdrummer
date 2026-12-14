@@ -249,6 +249,7 @@ body[data-playing] .metrics { opacity: 0.35; transition: opacity 0.3s; }
 .staff-overlay { position: absolute; inset: 0; pointer-events: none; }
 .staff-overlay .bar-now { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
 .staff-overlay .bar-number { font-size: 11px; font-weight: 600; fill: var(--muted); }
+.staff-overlay .tempo-mark { font-weight: 800; fill: var(--ink); }
 .staff-overlay .bar-mark { font-size: 16px; font-weight: 800; }
 .staff-overlay .bar-mark.pass { fill: var(--good); }
 .staff-overlay .bar-mark.fail { fill: var(--miss); }

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BAR, parseTime } from '../src/core/music.ts';
 import { spellBar } from '../src/core/notation.ts';
-import { EXAMPLES, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, TEMPLATE } from '../src/core/song.ts';
-import { isBlank, MAX_SONGS, payloadOf } from '../src/core/sync.ts';
+import { EXAMPLES, MAX_BARS_PLAYED, MAX_BARS_WRITTEN, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, TEMPLATE, tempoRange } from '../src/core/song.ts';
+import { gradeBar } from '../src/core/scoring.ts';
+import { unplayable } from '../src/core/elements.ts';
+import { fitSongs, isBlank, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, payloadOf } from '../src/core/sync.ts';
 import { newProgress } from '../src/core/progress.ts';
 
 const song = (over: Record<string, unknown> = {}) =>
@@ -67,14 +69,84 @@ test('problems are reported with where they are, and several at once', () => {
 });
 
 test('too many bars are refused, written or played', () => {
-  const bars = Array.from({ length: 129 }, () => ({ kick: 'x---' }));
-  assert.ok(errorsOf(song({ sections: [{ bars }] })).length > 0);
-  const heavy = Array.from({ length: 5 }, () => ({ repeat: 32, bars: Array.from({ length: 4 }, () => ({ kick: 'x---' })) }));
-  assert.ok(errorsOf(song({ sections: heavy })).length > 0, '640 bars played');
+  const kicks = (n: number) => Array.from({ length: n }, () => ({ kick: 'x---' }));
+  assert.ok(parseSong(song({ sections: [{ bars: kicks(MAX_BARS_WRITTEN) }] })).ok, 'a long song written out in full opens');
+  assert.ok(errorsOf(song({ sections: [{ bars: kicks(MAX_BARS_WRITTEN + 1) }] })).some((e) => e.includes('written out')));
+  const heavy = Array.from({ length: 16 }, () => ({ repeat: 32, bars: kicks(4) }));
+  assert.ok(errorsOf(song({ sections: heavy })).some((e) => e.includes('repeats')), `${16 * 32 * 4} bars played is over ${MAX_BARS_PLAYED}`);
 });
 
-test('a bar that cannot be played with two hands and two feet is refused', () => {
-  assert.ok(errorsOf(song({ sections: [{ bars: [{ hihat: 'x', snare: 'x', tom1: 'x', tom2: 'x', floor: 'x' }] }] })).some((e) => e.includes('two hands')));
+test('a bar that cannot be played with two hands and two feet still opens, with a warning', () => {
+  const p = parseSong(song({ sections: [{ bars: [{ hihat: 'x', snare: 'x', tom1: 'x', tom2: 'x', floor: 'x' }] }] }));
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  assert.equal(p.warnings.length, 1);
+  assert.match(p.warnings[0]!, /two hands/);
+  const notes = playOrder(p.song)[0]!.bar.notes;
+  assert.deepEqual(notes.filter((n) => !n.optional).map((n) => n.inst).sort(), ['floor', 'snare'], 'the cymbal goes first, then pads until two hands are left');
+  assert.ok(parseSong(song()).ok && (parseSong(song()) as { warnings: string[] }).warnings.length === 0);
+});
+
+test('a flam or drag takes a hand, so the strokes it crowds out become optional', () => {
+  const optional = (bar: Record<string, string>) => {
+    const p = parseSong(song({ sections: [{ bars: [bar] }] }));
+    assert.ok(p.ok);
+    if (!p.ok) return { optional: [], rest: null };
+    const { bar: made } = playOrder(p.song)[0]!;
+    assert.equal(p.warnings.length, 1);
+    const rest = unplayable({ ...made, notes: made.notes.filter((n) => !n.optional) });
+    return { optional: made.notes.filter((n) => n.optional).map((n) => `${n.inst}@${n.tick}`), rest };
+  };
+  const crash = optional({ crash: 'x-------', snare: 'f-------' });
+  assert.deepEqual(crash.optional, ['crash@0'], 'the crash gives way and the flam is played');
+  assert.equal(crash.rest, null);
+  const toms = optional({ hihat: 'xxxxxxxx', snare: '--f---f-', tom1: '--x-----' });
+  assert.ok(toms.optional.includes('tom1@12'), JSON.stringify(toms.optional));
+  assert.equal(toms.rest, null, 'what is left can be played');
+  const drag = optional({ snare: '-d------', tom1: 'xx------', tom2: 'x-------' });
+  assert.ok(drag.optional.length > 0, 'a drag also takes the sixteenth before it');
+  assert.equal(drag.rest, null);
+});
+
+test('an optional stroke counts when it is played and is let off when it is missed', () => {
+  const p = parseSong(song({ sections: [{ bars: [{ ride: 'x---', hihat: '--x-', kick: 'x---' }] }] }));
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  const bar = playOrder(p.song)[0]!.bar;
+  assert.deepEqual(bar.notes.filter((n) => n.optional).map((n) => n.inst), ['hihat']);
+  const beat = 60000 / 100;
+  const missed = gradeBar(bar, [{ inst: 'ride', time: 0, velocity: 80 }, { inst: 'kick', time: 0, velocity: 80 }], 100);
+  assert.ok(missed.passed, 'nobody could have played it, so missing it is no mistake');
+  assert.equal(missed.results.length, 2);
+  const played = gradeBar(bar, [{ inst: 'ride', time: 0, velocity: 80 }, { inst: 'kick', time: 0, velocity: 80 }, { inst: 'hihat', time: 2 * beat, velocity: 80 }], 100);
+  assert.ok(played.passed);
+  assert.equal(played.results.length, 3, 'played, it counts like any stroke');
+});
+
+test('a section or a bar can have its own tempo, counted in its own signature', () => {
+  const p = parseSong(
+    song({
+      time: '6/8',
+      bpm: 220,
+      sections: [
+        { name: 'A', bars: [{ hihat: 'x-xx-x' }, { hihat: 'x-x', time: '3/8', bpm: 180 }] },
+        { name: 'B', time: '4/4', bpm: 60, bars: [{ kick: 'x---' }] },
+        { name: 'C', bars: [{ hihat: 'x-xx-x' }] },
+      ],
+    }),
+  );
+  assert.ok(p.ok, JSON.stringify(p));
+  if (!p.ok) return;
+  assert.deepEqual(playOrder(p.song).map((o) => o.bar.bpm), [110, 90, 60, 110], 'quarters a minute; C goes back to the song tempo');
+  assert.deepEqual(tempoRange(p.song), [120, 220], 'counted in eighths, as the song is');
+});
+
+test('version 1 files still open, but a tempo of their own needs version 2', () => {
+  assert.ok(parseSong(song({ version: 1 })).ok);
+  assert.ok(errorsOf(song({ version: 1, sections: [{ bpm: 80, bars: [{ kick: 'x' }] }] })).some((e) => e.includes('"version": 2')));
+  assert.ok(errorsOf(song({ version: 1, sections: [{ bars: [{ kick: 'x', bpm: 80 }] }] })).some((e) => e.includes('"version": 2')));
+  assert.ok(errorsOf(song({ sections: [{ bpm: 500, bars: [{ kick: 'x' }] }] })).some((e) => e.includes('sections[0].bpm')));
+  assert.ok(errorsOf(song({ version: 3 })).some((e) => e.startsWith('version')));
 });
 
 test('the built-in examples and the template are valid', () => {
@@ -123,10 +195,17 @@ test('songs go with the synced data only when there are some', () => {
   const settings = { lessonBars: 8 };
   const plain = payloadOf(settings, newProgress());
   assert.equal('songs' in plain, false);
-  const withSongs = payloadOf(settings, newProgress(), [{ id: 'a', text: song() }, { id: '', text: 'no id' }, { id: 'b', text: 'x'.repeat(70_000) }]);
+  const withSongs = payloadOf(settings, newProgress(), [{ id: 'a', text: song() }, { id: '', text: 'no id' }, { id: 'b', text: 'x'.repeat(MAX_SONG_CHARS + 1) }]);
   assert.deepEqual(withSongs.songs, [{ id: 'a', text: song() }], 'only songs that fit are sent');
   const lots = payloadOf(settings, newProgress(), Array.from({ length: MAX_SONGS + 5 }, (_, i) => ({ id: String(i), text: song() })));
   assert.equal(lots.songs?.length, MAX_SONGS);
+});
+
+test('songs share one budget, so a few long ones fit where many short ones do', () => {
+  const big = (id: string) => ({ id, text: 'x'.repeat(MAX_SONG_CHARS) });
+  const n = Math.floor(MAX_SONGS_CHARS / MAX_SONG_CHARS);
+  assert.equal(fitSongs(Array.from({ length: n + 2 }, (_, i) => big(String(i)))).length, n);
+  assert.equal(payloadOf({}, newProgress(), Array.from({ length: n + 2 }, (_, i) => big(String(i)))).songs?.length, n);
 });
 
 test('a device with songs but no practice is not blank, so they are not wiped by a pull', () => {
@@ -144,7 +223,11 @@ test('a lane with the wrong number of steps says which counts work in that signa
 });
 
 test('a bar that cannot be played says why', () => {
-  const why = (bar: Record<string, string>) => errorsOf(song({ sections: [{ bars: [bar] }] }))[0]!;
+  const why = (bar: Record<string, string>) => {
+    const p = parseSong(song({ sections: [{ bars: [bar] }] }));
+    assert.ok(p.ok);
+    return p.ok ? p.warnings[0]! : '';
+  };
   assert.match(why({ hihat: 'x-x-', openhat: 'x---' }), /open and a closed hi-hat/);
   assert.match(why({ ride: 'x---', hihat: '--x-' }), /ride and a hi-hat/);
   assert.match(why({ snare: 'x', tom1: 'x', tom2: 'x' }), /more than two hands are needed on one step \(.*snare.*\)/);

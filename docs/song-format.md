@@ -9,7 +9,7 @@ Only import files you have the right to use. touchdrummer does not provide songs
 ```json
 {
   "format": "touchdrummer-song",
-  "version": 1,
+  "version": 2,
   "title": "My groove",
   "bpm": 90,
   "time": "4/4",
@@ -34,15 +34,15 @@ Only import files you have the right to use. touchdrummer does not provide songs
 | Field | Meaning |
 | --- | --- |
 | `format` | Always `"touchdrummer-song"`. |
-| `version` | Always `1`. |
+| `version` | `2`. Files written as `1` still open, but only version 2 can give a section or a bar its own tempo. |
 | `title` | The name shown in your list, up to 80 characters. |
-| `bpm` | Tempo from 30 to 240. See [Tempo](#tempo-and-time-signatures). |
+| `bpm` | Tempo from 30 to 240. Sections and bars can have their own. See [Tempo](#tempo-and-time-signatures). |
 | `time` | Time signature. Optional, `"4/4"` if left out. |
 | `sections` | The parts of the song, in playing order (up to 32). |
 
-A section has a `name`, an optional `repeat` (1 to 32, how many times in a row it is played), an optional `time`, and `bars`, the bars written out once.
+A section has a `name`, an optional `repeat` (1 to 32, how many times in a row it is played), an optional `time`, an optional `bpm`, and `bars`, the bars written out once.
 
-A song can have up to 128 bars written out and 512 bars when the repeats are counted. The file may be at most 60 KB, and you can keep up to 30 songs.
+A song can have up to 1,000 bars written out and 2,000 bars when the repeats are counted. The file may be at most 150 KB. You can keep up to 30 songs, and together they can take up to 600 KB, so a few long songs fit where many short ones would.
 
 ## Writing a bar
 
@@ -74,7 +74,7 @@ The steps have to divide the bar evenly. Different pads in the same bar can have
 
 A flam or a drag replaces a hi-hat, open hi-hat or ride on the same step, because that hand has left the cymbal.
 
-Every bar must be playable by two hands and two feet. A bar the app can't play, such as three tom hits on one step, is refused with a message saying which bar.
+A bar that two hands and two feet can't play, such as three tom hits on one step or three kicks in a row, still opens. The page says which bars they are, and in those bars the strokes no one could reach count only if you play them: missing them is not a mistake. Cymbals give way first, then the pad with the fewest strokes in the bar.
 
 ### Several bars in one string
 
@@ -92,7 +92,15 @@ Put `|` between bars to write more than one bar at once. Every pad in that bar o
 { "hihat": "x-x", "kick": "x--", "time": "3/8" }
 ```
 
-`bpm` counts the note on the bottom of the song's signature: quarter notes in 4/4 and 3/4, **eighth notes** in 6/8. Chart tempo marks such as "♪ = 142" go in as `142`. You can change the tempo on the page without editing the file.
+`bpm` counts the note on the bottom of the song's signature: quarter notes in 4/4 and 3/4, **eighth notes** in 6/8. Chart tempo marks such as "♪ = 142" go in as `142`.
+
+A section or a single bar can set its own `bpm` for a part at another tempo, counted in its own signature. It holds for that section or bar only; the next section goes back to the song's `bpm` unless it sets one too:
+
+```json
+{ "name": "Interlude", "time": "4/4", "bpm": 60, "bars": [{ "ride": "xxxx", "kick": "x---" }] }
+```
+
+The tempo on the page is a percentage of what the file says, so every tempo in the song speeds up or slows down together.
 
 A step is an equal share of the bar, so in 6/8:
 

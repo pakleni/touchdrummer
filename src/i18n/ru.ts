@@ -361,6 +361,8 @@ export const ru: Dict = {
   '{ms} ms early on average': 'в среднем на {ms} мс раньше',
   'That file is too big to be a song.': 'Этот файл слишком велик для песни.',
   'You can keep up to {n} songs. Delete one first.': 'Можно хранить до {n} песен. Сначала удали одну.',
+  'Your songs have used up their space. Delete one first.': 'Твои песни заняли всё отведённое им место. Сначала удали одну.',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': '{name} добавлена. В некоторых тактах нужно больше двух рук или двойная педаль, поэтому удары, до которых там никто не дотянется, не считаются промахами:',
   '{n} bars|few': '{n} такта',
   '{n} sections|few': '{n} части',
   'Format guide': 'Описание формата',

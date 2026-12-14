@@ -30,6 +30,8 @@ export interface Note {
   els: string[];
   /** Number of grace notes played just before it: 1 is a flam, 2 a drag. */
   grace?: 1 | 2;
+  /** Songs: a stroke two hands and two feet can't reach with the rest of the bar. Missing it is not a mistake. */
+  optional?: boolean;
 }
 
 export interface Bar {
@@ -42,6 +44,8 @@ export interface Bar {
   len?: number;
   /** The time signature as written, such as "6/8", for a bar that isn't 4/4. */
   time?: string;
+  /** Songs: the bar's own tempo, in quarter notes a minute. Without it the bar takes the lesson's tempo. */
+  bpm?: number;
 }
 
 /** One or two bars played as a unit. A fill is followed by the bar that resolves it. */

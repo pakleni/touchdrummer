@@ -9,9 +9,19 @@ export interface SavedSong {
   text: string;
 }
 
-/** What one person may keep, so the synced document stays well under the server's limit. */
+/**
+ * What one person may keep, so the synced document stays under the server's limit of 1 MB: practice history
+ * takes up to about 230 KB, and the songs share what is left, however few or many there are.
+ */
 export const MAX_SONGS = 30;
-export const MAX_SONG_CHARS = 60_000;
+export const MAX_SONG_CHARS = 150_000;
+export const MAX_SONGS_CHARS = 600_000;
+
+/** The songs that fit, in order: up to the count, and while together they stay inside the budget. */
+export function fitSongs<T extends SavedSong>(list: readonly T[]): T[] {
+  let used = 0;
+  return list.slice(0, MAX_SONGS).filter((s) => (used += s.text.length) <= MAX_SONGS_CHARS);
+}
 
 /** Whether a value is a saved song that fits the limits. */
 export const isSavedSong = (s: unknown): s is SavedSong =>
@@ -28,7 +38,7 @@ export interface Payload {
 export function payloadOf(settings: Record<string, unknown>, progress: Progress, songs: readonly SavedSong[] = []): Payload {
   const picked: Record<string, unknown> = {};
   for (const key of SYNCED_SETTINGS) picked[key] = settings[key];
-  const kept = songs.filter(isSavedSong).slice(0, MAX_SONGS).map(({ id, text }) => ({ id, text }));
+  const kept = fitSongs(songs.filter(isSavedSong)).map(({ id, text }) => ({ id, text }));
   return {
     settings: picked,
     progress: { ...progress, history: progress.history.map(({ take: _take, raw: _raw, ...lesson }) => lesson) },

@@ -345,6 +345,8 @@ export const ur: Dict = {
   '{ms} ms early on average': 'اوسطاً {ms} ms پہلے',
   'That file is too big to be a song.': 'یہ فائل گانے کے لیے بہت بڑی ہے۔',
   'You can keep up to {n} songs. Delete one first.': 'آپ {n} گانوں تک رکھ سکتے ہیں۔ پہلے ایک حذف کریں۔',
+  'Your songs have used up their space. Delete one first.': 'آپ کے گانوں نے اپنی جگہ پوری استعمال کر لی ہے۔ پہلے ایک حذف کریں۔',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': '{name} شامل کر دیا گیا۔ کچھ بارز میں دو سے زیادہ ہاتھ یا ڈبل پیڈل چاہیے، اس لیے وہاں جن اسٹروکس تک کوئی نہیں پہنچ سکتا وہ غلطی نہیں گنے جاتے:',
   'Format guide': 'فارمیٹ گائیڈ',
   'Copy a template': 'ٹیمپلیٹ کاپی کریں',
   'Copied': 'کاپی ہو گیا',
