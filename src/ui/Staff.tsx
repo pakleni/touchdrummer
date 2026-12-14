@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BarStatus } from '../core/flow.ts';
-import { BAR, type Bar, barLen, barMs, type Instrument, parseTime } from '../core/music.ts';
+import { BAR, type Bar, barLen, barMs, type Instrument, parseTime, PPQ } from '../core/music.ts';
 import { spellBar } from '../core/notation.ts';
 import type { Hit, Result } from '../core/scoring.ts';
 import { t } from '../i18n/index.ts';
@@ -240,6 +240,17 @@ export interface StaffProps {
   follow?: boolean;
 }
 
+/**
+ * A tempo mark such as "♩ = 60" or "♪ = 120", counted in the bar's own beat, for a song bar whose tempo
+ * differs from the bar before it (or the first bar). Lesson bars have no tempo of their own and get none.
+ */
+function tempoMark(bars: Bar[], i: number, speed: number): string | null {
+  const bpm = bars[i]?.bpm;
+  if (bpm === undefined || (i > 0 && bars[i - 1]!.bpm === bpm)) return null;
+  const beat = parseTime(bars[i]!.time ?? '4/4')!.beat;
+  return `${beat === PPQ ? '♩' : '♪'} = ${Math.round((bpm * speed * PPQ) / beat / 100)}`;
+}
+
 /** The whole lesson, four bars to a line on a wide screen. A phone shows the bar being played and the three after it. */
 export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100, playing, playhead, selection, onPick, labels, reveal, follow }: StaffProps) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -371,7 +382,11 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
                 <g key={b.index}>
                   {picked && <rect class="bar-picked" x={b.x} y={top - 16} width={b.w} height={98} rx={6} />}
                   {current && <rect class="bar-now" x={b.x} y={top - 16} width={b.w} height={98} rx={6} />}
-                  <text class="bar-number" x={b.x + 4} y={layout.gap ? rowY + 12 : top - 6}>{b.index + 1}{labels?.[b.index] ? ` · ${labels[b.index]}` : ''}</text>
+                  <text class="bar-number" x={b.x + 4} y={layout.gap ? rowY + 12 : top - 6}>
+                    {b.index + 1}
+                    {labels?.[b.index] ? ` · ${labels[b.index]}` : ''}
+                    {tempoMark(bars, b.index, speed) && <tspan class="tempo-mark">{` · ${tempoMark(bars, b.index, speed)}`}</tspan>}
+                  </text>
                   {onPick && (
                     <rect class="bar-hit" x={b.x} y={top - 16} width={b.w} height={98} onClick={(e) => onPick(b.index, e.shiftKey)} />
                   )}
