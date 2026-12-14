@@ -229,3 +229,45 @@ export function unplayable(bar: Bar): string | null {
 
 /** Whether a bar can be played by two hands and two feet, with one cymbal keeping time. */
 export const isPlayable = (bar: Bar): boolean => unplayable(bar) === null;
+
+const count = (notes: Note[], inst: Instrument) => notes.filter((n) => n.inst === inst).length;
+
+/**
+ * The strokes to leave out so that two hands and two feet can play the rest of the bar: cymbals first,
+ * then the pad that has the fewest strokes in the bar. Songs keep these strokes and don't count them as misses.
+ */
+export function impossible(bar: Bar): Note[] {
+  const left = [...bar.notes];
+  const out: Note[] = [];
+  const drop = (gone: Note[]) => {
+    for (const n of gone) left.splice(left.indexOf(n), 1);
+    out.push(...gone);
+  };
+  for (let guard = 0; guard < bar.notes.length; guard++) {
+    const why = unplayable({ ...bar, notes: left });
+    if (!why) break;
+    const before = out.length;
+    if (why.startsWith('more than two hands')) {
+      for (const notes of Map.groupBy(left, (n) => n.tick).values()) {
+        const hands = notes.filter((n) => !FEET.includes(n.inst));
+        if (hands.length <= 2) continue;
+        // Cymbals give way first, then the pads with the fewest strokes in the bar.
+        const order = hands.sort((a, b) => Number(CYMBALS.includes(b.inst)) - Number(CYMBALS.includes(a.inst)) || count(left, a.inst) - count(left, b.inst));
+        drop(order.slice(0, hands.length - 2));
+      }
+    } else if (why.startsWith('an open and a closed')) {
+      const ticks = new Set(left.filter((n) => n.inst === 'hihat').map((n) => n.tick));
+      drop(left.filter((n) => n.inst === 'openhat' && ticks.has(n.tick)));
+    } else if (why.startsWith('it has a ride') || why.startsWith('a crash is keeping')) {
+      // One cymbal keeps the time: the one with the most strokes.
+      const keep = why.startsWith('a crash') ? 'crash' : count(left, 'ride') >= count(left, 'hihat') + count(left, 'openhat') ? 'ride' : 'hihat';
+      const gone = keep === 'crash' ? ['ride', 'hihat', 'openhat'] : keep === 'ride' ? ['hihat', 'openhat'] : ['ride'];
+      drop(left.filter((n) => gone.includes(n.inst)));
+    } else if (why.startsWith('three kicks')) {
+      const run = chains(left.filter((n) => n.inst === 'kick').map((n) => n.tick), [3, 4]).find((c) => c.length > 2)!;
+      drop([left.find((n) => n.inst === 'kick' && n.tick === run[1])!]);
+    } else drop(handClashes(left));
+    if (out.length === before) break;
+  }
+  return out;
+}

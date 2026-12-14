@@ -221,7 +221,10 @@ export interface StaffProps {
   results: Record<number, Result[]>;
   /** Hits no stroke asked for, per bar, drawn as crosses. */
   extras: Record<number, Hit[]>;
+  /** Quarter notes a minute, for bars without a tempo of their own. */
   bpm: number;
+  /** Songs: how fast the bars are played, as a percentage of their written tempo. */
+  speed?: number;
   playing: boolean;
   /** Flash the bar being played on every beat. */
   /** The staff registers a function here that moves its playhead. */
@@ -238,7 +241,7 @@ export interface StaffProps {
 }
 
 /** The whole lesson, four bars to a line on a wide screen. A phone shows the bar being played and the three after it. */
-export function Staff({ bars, pointer, status, results, extras, bpm, playing, playhead, selection, onPick, labels, reveal, follow }: StaffProps) {
+export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100, playing, playhead, selection, onPick, labels, reveal, follow }: StaffProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const line = useRef<SVGLineElement>(null);
@@ -384,7 +387,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, playing, pl
             })}
             {layout.bars.flatMap((b) =>
               (extras[b.index] ?? []).map((h) => {
-                const x = xAt(b.anchors, (h.time / barMs(bpm, b.len)) * b.len);
+                const x = xAt(b.anchors, (h.time / barMs(((bars[b.index]?.bpm ?? bpm) * speed) / 100, b.len)) * b.len);
                 const y = b.row * (ROW_H + layout.gap) + layout.gap + padY(h.inst);
                 return <path key={`x${b.index}:${h.id ?? h.time}`} class="mark extra" d={`M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`} />;
               }),

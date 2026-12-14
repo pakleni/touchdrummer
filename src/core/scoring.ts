@@ -122,13 +122,14 @@ export interface BarGrade {
  * up to which the player has had a chance to play; later strokes stay pending.
  * A stroke may be hit up to the end of the bar, but no later. A hit inside the bar that no
  * stroke asked for is an extra, and fails the bar too. The hi-hat foot is let off in bars
- * that don't write it, since many players keep time with it anyway.
+ * that don't write it, since many players keep time with it anyway. An optional stroke that is
+ * missed is left out of the results, so it is neither a miss nor a stroke.
  */
 export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = DEFAULT_GRADE, now = Infinity): BarGrade {
   const end = barMs(bpm, barLen(bar));
   const pad = (i: Instrument): Instrument => (o.mergeHats && i === 'openhat' ? 'hihat' : i);
   const expected = expand(bar, bpm);
-  const results: Result[] = expected.map((exp) => ({ exp, grade: 'miss', accurate: false }));
+  let results: Result[] = expected.map((exp) => ({ exp, grade: 'miss', accurate: false }));
   const sorted = [...hits].sort((a, b) => a.time - b.time);
   const used = new Set<Hit>();
   const late = new Map<Result, number>();
@@ -160,10 +161,16 @@ export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = D
     });
   }
 
+  const skipped = new Set<Result>();
   for (const r of results) {
     if (r.hit) continue;
     if (r.exp.time + (late.get(r) ?? 0) > now) {
       r.grade = 'pending';
+      continue;
+    }
+    // A stroke no one could play with the rest of the bar counts only when it is played.
+    if (r.exp.note.optional) {
+      skipped.add(r);
       continue;
     }
     // A stray hit right on a missed stroke is one mistake, not two.
@@ -183,6 +190,7 @@ export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = D
     (h) => !used.has(h) && h.time >= -MAX_WINDOW_MS && h.time < end - MAX_WINDOW_MS && h.time <= now && (pedalWritten || h.inst !== 'pedal'),
   );
   const pending = results.some((r) => r.grade === 'pending');
+  if (skipped.size) results = results.filter((r) => !skipped.has(r));
   return {
     results,
     extras,

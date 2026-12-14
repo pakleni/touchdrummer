@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from './i18n/index.ts';
 import { parseSong, type Song } from './core/song.ts';
-import { isSavedSong, MAX_SONG_CHARS, MAX_SONGS, type SavedSong } from './core/sync.ts';
+import { fitSongs, isSavedSong, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, type SavedSong } from './core/sync.ts';
 
 /** Songs are kept as the text that was imported, apart from progress. Signed-in people get them synced with their account. */
 const KEY = 'touchdrummer-songs';
@@ -42,15 +42,16 @@ export const songs = {
     });
     return listed;
   },
-  /** Add a song from text. Returns what was wrong, or the new song's id. */
-  add(text: string): { ok: true; id: string } | { ok: false; errors: string[] } {
+  /** Add a song from text. Returns what was wrong, or the new song's id and what in it can't all be played. */
+  add(text: string): { ok: true; id: string; warnings: string[] } | { ok: false; errors: string[] } {
     if (text.length > MAX_SONG_CHARS) return { ok: false, errors: [t('That file is too big to be a song.')] };
     if (saved.length >= MAX_SONGS) return { ok: false, errors: [t('You can keep up to {n} songs. Delete one first.', { n: MAX_SONGS })] };
+    if (saved.reduce((n, s) => n + s.text.length, text.length) > MAX_SONGS_CHARS) return { ok: false, errors: [t('Your songs have used up their space. Delete one first.')] };
     const p = parseSong(text);
     if (!p.ok) return p;
     const id = crypto.randomUUID();
     change([...saved, { id, text }]);
-    return { ok: true, id };
+    return { ok: true, id, warnings: p.warnings };
   },
   remove(id: string) {
     change(saved.filter((s) => s.id !== id));
@@ -59,7 +60,7 @@ export const songs = {
   saved: (): readonly Saved[] => saved,
   /** The account's songs replace this device's. */
   replace(next: readonly Saved[]) {
-    change(next.filter(isSavedSong).slice(0, MAX_SONGS).map(({ id, text }) => ({ id, text })));
+    change(fitSongs(next.filter(isSavedSong)).map(({ id, text }) => ({ id, text })));
   },
   subscribe(fn: () => void) {
     listeners.add(fn);

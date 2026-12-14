@@ -337,6 +337,8 @@ export const zh: Dict = {
   '{ms} ms early on average': '平均早了 {ms} 毫秒',
   'That file is too big to be a song.': '这个文件太大，不能作为歌曲。',
   'You can keep up to {n} songs. Delete one first.': '最多可以保存 {n} 首歌曲。请先删除一首。',
+  'Your songs have used up their space. Delete one first.': '你的歌曲已用完它们的空间。请先删除一首。',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': '已添加 {name}。有些小节需要两只以上的手或双踩，因此那里没人够得着的击打不算失误：',
   'Format guide': '格式说明',
   'Copy a template': '复制模板',
   'Copied': '已复制',

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/index.ts';
 import { removeExpiredSessions } from '../src/record.ts';
+import { MAX_SONG_CHARS, MAX_SONGS_CHARS } from '../../src/core/sync.ts';
 import { claims, envWith, ORIGIN, signer, testDb } from './helpers.ts';
 
 const NOW = Date.UTC(2026, 11, 12, 12);
@@ -216,7 +217,10 @@ test('songs that the app would not open, or too many, are refused rather than st
   assert.equal((await send([{ id: 'a' }])).status, 400);
   assert.equal((await send('nope')).status, 400);
   assert.equal((await send(Array.from({ length: 31 }, (_, i) => ({ id: String(i), text: SONG })))).status, 400);
-  assert.equal((await send([{ id: 'a', text: SONG + ' '.repeat(60_000) }])).status, 400);
+  assert.equal((await send([{ id: 'a', text: SONG + ' '.repeat(MAX_SONG_CHARS) }])).status, 400);
+  const big = (id: string) => ({ id, text: SONG + ' '.repeat(MAX_SONG_CHARS - SONG.length) });
+  const fits = Math.floor(MAX_SONGS_CHARS / MAX_SONG_CHARS);
+  assert.equal((await send(Array.from({ length: fits + 1 }, (_, i) => big(String(i))))).status, 400, 'over the budget all songs share');
 });
 
 test('a device that is behind is refused and told the current version', async () => {

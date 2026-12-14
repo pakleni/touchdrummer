@@ -3,8 +3,8 @@ import { audio } from '../audio/engine.ts';
 import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts';
 import type { BarStatus } from '../core/flow.ts';
 import { INSTRUMENT_NAMES, PPQ } from '../core/music.ts';
-import { MAX_BPM, MIN_BPM, toleranceAt } from '../core/progress.ts';
-import { EXAMPLES, type Played, playOrder, TEMPLATE } from '../core/song.ts';
+import { toleranceAt } from '../core/progress.ts';
+import { EXAMPLES, type Played, playOrder, quarterBpm, type Song, TEMPLATE, tempoRange } from '../core/song.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
@@ -24,6 +24,16 @@ const GUIDE = 'https://github.com/pakleni/touchdrummer/blob/main/docs/song-forma
 /** After a run ends, pad hits are ignored for a moment, so the last notes don't start the next run. */
 const PAD_GUARD_MS = 1500;
 
+/** The speed control, as a share of the tempos the song is written at. */
+const MIN_SPEED = 25;
+const MAX_SPEED = 200;
+
+/** "120 BPM", or "120–220 BPM" for a song whose tempo changes, counted in the song's own beat. */
+function tempoText(song: Song, speed = 100): string {
+  const [lo, hi] = tempoRange(song).map((n) => Math.round((n * speed) / 100));
+  return lo === hi ? `${lo} BPM` : `${lo}–${hi} BPM`;
+}
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'song';
 
 function download(song: Listed) {
@@ -36,6 +46,7 @@ function download(song: Listed) {
 function Library({ onPicked }: { onPicked: (id: string) => void }) {
   const list = useSongs();
   const [errors, setErrors] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [pasting, setPasting] = useState(false);
   const [text, setText] = useState('');
   const [copied, setCopied] = useState(false);
@@ -55,6 +66,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
 
   const add = (source: string, name = t('This file')) => {
     const r = songs.add(source);
+    setWarnings(r.ok && r.warnings.length ? [t('{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:', { name }), ...r.warnings] : []);
     if (r.ok) {
       setErrors([]);
       setText('');
@@ -109,6 +121,17 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         </div>
       )}
 
+      {warnings.length > 0 && (
+        <div class="notice" role="status">
+          <strong>{warnings[0]}</strong>
+          <ul class="song-errors">
+            {warnings.slice(1).map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {list.length === 0 ? (
         <p class="song-empty">
           {t('No songs yet. Import a song file, or try a small example:')}{' '}
@@ -123,7 +146,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
             <li key={s.id}>
               <button type="button" class="song-pick" onClick={() => onPicked(s.id)}>
                 <strong>{s.song.title}</strong>
-                <span>{s.song.time.text} · {s.song.bpm} BPM · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
+                <span>{s.song.time.text} · {tempoText(s.song)} · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
               </button>
               <button type="button" class="link" onClick={() => download(s)}>{t('Export')}</button>
               <button type="button" class="link" onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>{t('Delete')}</button>
@@ -159,9 +182,11 @@ function Player({ song }: { song: Listed }) {
   const padName = (i: typeof settings.padRetry) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const all = useMemo(() => playOrder(song.song), [song.id]);
   const bars = useMemo(() => all.map((p) => p.bar), [all]);
+  const [speed, setSpeed] = useState(100);
+  /** A bar's tempo in quarter notes a minute, scaled by the speed. */
+  const tempoOf = (i: number) => ((bars[i]!.bpm ?? quarterBpm(song.song)) * speed) / 100;
   /** The bars to play, first and last, counted from 0 over the whole song with its repeats. */
   const [range, setRange] = useState<[number, number]>([0, all.length - 1]);
-  const [tempo, setTempo] = useState<number | null>(null);
   const [loop, setLoop] = useState(false);
   const [snap, setSnap] = useState<RunnerState | null>(null);
   const [done, setDone] = useState<Finished | null>(null);
@@ -178,9 +203,8 @@ function Player({ song }: { song: Listed }) {
   looping.current = loop;
   const [from, to] = range;
 
-  /** What the person sets, counted in the song's own beat; the clock runs on quarter notes. */
-  const bpm = tempo ?? song.song.bpm;
-  const quarters = (bpm * song.song.time.beat) / PPQ;
+  /** The tempo the run starts at, in quarter notes a minute; each bar then keeps its own. */
+  const quarters = tempoOf(from);
   const unit = song.song.time.beat === PPQ ? 'quarter' : 'eighth';
   const running = snap !== null && snap.phase !== 'done';
 
@@ -203,7 +227,7 @@ function Player({ song }: { song: Listed }) {
     if (runner.current) return;
     setSnap(null);
     setDone(null);
-  }, [song.id, range, tempo]);
+  }, [song.id, range, speed]);
 
   const begin = async (demo: boolean) => {
     if (runner.current || starting.current) return;
@@ -220,7 +244,7 @@ function Player({ song }: { song: Listed }) {
     const r = new Runner({
       bpm: quarters,
       clickTicks: song.song.time.beat,
-      units: [played.map((p) => p.bar)],
+      units: [played.map((p, i) => ({ ...p.bar, bpm: tempoOf(from + i) }))],
       demo,
       // Listening is not a try, so it starts straight away.
       countIn: !demo,
@@ -360,8 +384,8 @@ function Player({ song }: { song: Listed }) {
         </div>
         <div class="song-group">
           <span class="song-label">{t('Tempo')}</span>
-          <Step label={t('Tempo')} value={bpm} min={MIN_BPM} max={MAX_BPM} step={5} disabled={running} onChange={setTempo} />
-          <span class="song-count" title={unit === 'quarter' ? t('Counted in quarter notes, as the song is written') : t('Counted in eighth notes, as the song is written')}>BPM</span>
+          <Step label={t('Tempo')} value={speed} min={MIN_SPEED} max={MAX_SPEED} step={5} disabled={running} onChange={setSpeed} />
+          <span class="song-count" title={unit === 'quarter' ? t('Counted in quarter notes, as the song is written') : t('Counted in eighth notes, as the song is written')}>% · {tempoText(song.song, speed)}</span>
         </div>
         <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
             setLoop(!loop);
@@ -379,7 +403,8 @@ function Player({ song }: { song: Listed }) {
         status={[...Array<BarStatus>(from).fill('todo'), ...(snap?.status ?? [])]}
         results={shifted(snap?.results ?? {})}
         extras={shifted(snap?.extras ?? {})}
-        bpm={quarters}
+        bpm={quarterBpm(song.song)}
+        speed={speed}
         playing={running && snap!.phase === 'playing'}
         playhead={playhead}
         selection={whole ? null : range}

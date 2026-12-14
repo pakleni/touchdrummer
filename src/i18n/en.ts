@@ -366,6 +366,8 @@ export const en = {
   '{ms} ms early on average': '{ms} ms early on average',
   'That file is too big to be a song.': 'That file is too big to be a song.',
   'You can keep up to {n} songs. Delete one first.': 'You can keep up to {n} songs. Delete one first.',
+  'Your songs have used up their space. Delete one first.': 'Your songs have used up their space. Delete one first.',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:',
   'Format guide': 'Format guide',
   'Copy a template': 'Copy a template',
   'Copied': 'Copied',

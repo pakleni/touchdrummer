@@ -351,6 +351,8 @@ export const es: Dict = {
   '{ms} ms early on average': '{ms} ms pronto de media',
   'That file is too big to be a song.': 'Ese archivo es demasiado grande para ser una canción.',
   'You can keep up to {n} songs. Delete one first.': 'Puedes guardar hasta {n} canciones. Elimina una primero.',
+  'Your songs have used up their space. Delete one first.': 'Tus canciones han agotado su espacio. Elimina una primero.',
+  '{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:': 'Se añadió {name}. Algunos compases necesitan más de dos manos o un doble pedal, así que los golpes que nadie podría alcanzar ahí no cuentan como fallos:',
   'Format guide': 'Guía del formato',
   'Copy a template': 'Copiar una plantilla',
   'Copied': 'Copiado',
