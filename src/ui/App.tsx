@@ -8,6 +8,7 @@ import { Practice } from './Practice.tsx';
 import { Settings } from './Settings.tsx';
 import { Songs } from './Songs.tsx';
 import { Stats } from './Stats.tsx';
+import { Toasts } from './Toasts.tsx';
 import { useMidi } from './useMidi.ts';
 
 const PAGES = [
@@ -110,6 +111,7 @@ export function App() {
         {page === 'stats' && <Stats />}
         {page === 'settings' && <Settings />}
       </main>
+      <Toasts />
       <nav class="nav">
         <a class="brand" href="#practice">touch<span>drummer</span></a>
         {midi.inputs.length ? (

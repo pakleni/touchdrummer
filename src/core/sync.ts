@@ -27,22 +27,54 @@ export function fitSongs<T extends SavedSong>(list: readonly T[]): T[] {
 export const isSavedSong = (s: unknown): s is SavedSong =>
   !!s && typeof s === 'object' && typeof (s as SavedSong).id === 'string' && (s as SavedSong).id.length > 0 && (s as SavedSong).id.length <= 64 && typeof (s as SavedSong).text === 'string' && (s as SavedSong).text.length <= MAX_SONG_CHARS;
 
+/** Songs to play back to back, by their ids. A song that has been deleted is skipped when the list is played. */
+export interface SavedSetlist {
+  id: string;
+  name: string;
+  songs: string[];
+}
+
+export const MAX_SETLISTS = 20;
+export const MAX_SETLIST_SONGS = 50;
+export const MAX_SETLIST_NAME = 60;
+
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
+
+/** Whether a value is a saved setlist that fits the limits. */
+export const isSavedSetlist = (s: unknown): s is SavedSetlist =>
+  !!s &&
+  typeof s === 'object' &&
+  isId((s as SavedSetlist).id) &&
+  typeof (s as SavedSetlist).name === 'string' &&
+  (s as SavedSetlist).name.trim().length > 0 &&
+  (s as SavedSetlist).name.length <= MAX_SETLIST_NAME &&
+  Array.isArray((s as SavedSetlist).songs) &&
+  (s as SavedSetlist).songs.length <= MAX_SETLIST_SONGS &&
+  (s as SavedSetlist).songs.every(isId);
+
+/** The setlists that are valid, up to the count, with nothing but their own fields. */
+export const fitSetlists = (list: readonly unknown[]): SavedSetlist[] =>
+  list.filter(isSavedSetlist).slice(0, MAX_SETLISTS).map(({ id, name, songs }) => ({ id, name, songs: [...songs] }));
+
 export interface Payload {
   settings: Record<string, unknown>;
   progress: Progress;
   /** Left out when there are none, so people who never use songs have the same data as before. */
   songs?: SavedSong[];
+  setlists?: SavedSetlist[];
 }
 
 /** What goes to the server: the synced settings and the progress without its stroke recordings. */
-export function payloadOf(settings: Record<string, unknown>, progress: Progress, songs: readonly SavedSong[] = []): Payload {
+export function payloadOf(settings: Record<string, unknown>, progress: Progress, songs: readonly SavedSong[] = [], setlists: readonly SavedSetlist[] = []): Payload {
   const picked: Record<string, unknown> = {};
   for (const key of SYNCED_SETTINGS) picked[key] = settings[key];
   const kept = fitSongs(songs.filter(isSavedSong)).map(({ id, text }) => ({ id, text }));
+  const lists = fitSetlists(setlists);
   return {
     settings: picked,
     progress: { ...progress, history: progress.history.map(({ take: _take, raw: _raw, ...lesson }) => lesson) },
     ...(kept.length ? { songs: kept } : {}),
+    ...(lists.length ? { setlists: lists } : {}),
   };
 }
 

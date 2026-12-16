@@ -5,7 +5,7 @@ import { spellBar } from '../src/core/notation.ts';
 import { EXAMPLES, MAX_BARS_PLAYED, MAX_BARS_WRITTEN, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, TEMPLATE, tempoRange } from '../src/core/song.ts';
 import { gradeBar } from '../src/core/scoring.ts';
 import { unplayable } from '../src/core/elements.ts';
-import { fitSongs, isBlank, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, payloadOf } from '../src/core/sync.ts';
+import { fitSetlists, fitSongs, isBlank, MAX_SETLIST_SONGS, MAX_SETLISTS, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, payloadOf } from '../src/core/sync.ts';
 import { newProgress } from '../src/core/progress.ts';
 
 const song = (over: Record<string, unknown> = {}) =>
@@ -232,4 +232,12 @@ test('a bar that cannot be played says why', () => {
   assert.match(why({ ride: 'x---', hihat: '--x-' }), /ride and a hi-hat/);
   assert.match(why({ snare: 'x', tom1: 'x', tom2: 'x' }), /more than two hands are needed on one step \(.*snare.*\)/);
   assert.ok(!why({ ride: 'x---', hihat: '--x-' }).includes('two hands and two feet'), 'the old catch-all is gone');
+});
+
+test('setlists: only valid ones are kept and synced, with nothing but their own fields', () => {
+  assert.equal('setlists' in payloadOf({}, newProgress()), false, 'left out when there are none');
+  const out = payloadOf({}, newProgress(), [], [{ id: 'l', name: 'Gig', songs: ['a', 'b', 'a'], extra: 1 } as never, { id: 'm', name: ' ', songs: [] }, { id: 'n', name: 'x', songs: Array(MAX_SETLIST_SONGS + 1).fill('a') }]);
+  assert.deepEqual(out.setlists, [{ id: 'l', name: 'Gig', songs: ['a', 'b', 'a'] }]);
+  assert.equal(fitSetlists(Array.from({ length: MAX_SETLISTS + 3 }, (_, i) => ({ id: String(i), name: 'x', songs: [] }))).length, MAX_SETLISTS);
+  assert.deepEqual(fitSetlists([null, 'x', { id: 'l', name: 'ok', songs: 'a' }]), []);
 });

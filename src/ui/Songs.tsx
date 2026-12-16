@@ -4,12 +4,19 @@ import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts
 import type { BarStatus } from '../core/flow.ts';
 import { INSTRUMENT_NAMES, PPQ } from '../core/music.ts';
 import { toleranceAt } from '../core/progress.ts';
-import { EXAMPLES, type Played, playOrder, quarterBpm, type Song, TEMPLATE, tempoRange } from '../core/song.ts';
+import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
+import { MAX_BPM, MIN_BPM } from '../core/progress.ts';
+import { EXAMPLES, type Played, playOrder, quarterBpm, type Song, TEMPLATE } from '../core/song.ts';
+import { useSetlists } from '../setlists.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
 import { Staff } from './Staff.tsx';
+import { toast } from './Toasts.tsx';
+import { BackButton, NumberField, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
+import { SetlistPlayer, Setlists } from './Setlist.tsx';
+import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
 import { useMidi } from './useMidi.ts';
 
 /** Demo of song mode: bring your own song as a file, play it through, loop a section. It never touches skill progress. */
@@ -21,19 +28,6 @@ interface Finished {
 
 const GUIDE = 'https://github.com/pakleni/touchdrummer/blob/main/docs/song-format.md';
 
-/** After a run ends, pad hits are ignored for a moment, so the last notes don't start the next run. */
-const PAD_GUARD_MS = 1500;
-
-/** The speed control, as a share of the tempos the song is written at. */
-const MIN_SPEED = 25;
-const MAX_SPEED = 200;
-
-/** "120 BPM", or "120–220 BPM" for a song whose tempo changes, counted in the song's own beat. */
-function tempoText(song: Song, speed = 100): string {
-  const [lo, hi] = tempoRange(song).map((n) => Math.round((n * speed) / 100));
-  return lo === hi ? `${lo} BPM` : `${lo}–${hi} BPM`;
-}
-
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'song';
 
 function download(song: Listed) {
@@ -43,10 +37,45 @@ function download(song: Listed) {
   URL.revokeObjectURL(url);
 }
 
+/** What a MIDI file that can't be turned into a song is told. */
+function midiProblem(p: MidiProblem): string[] {
+  if (p.code === 'not-midi') return [t('This is not a MIDI file.')];
+  if (p.code === 'smpte') return [t('This MIDI file counts time in SMPTE frames rather than beats, which cannot be read. Export it from your editor with bars and beats.')];
+  if (p.code === 'no-drums') return [t('There are no drum notes in this file. Drums are read as General MIDI notes, on channel 10.')];
+  if (p.code === 'time') return [t('The time signature {sig} cannot be written here.', { sig: p.sig })];
+  return p.errors;
+}
+
+/** A song's name from its file's: "a-history-of-bad-men.mid" becomes "A history of bad men". */
+function titleOf(file: string): string {
+  let name = file.replace(/\.midi?$/i, '').replace(/_+/g, ' ');
+  if (!name.includes(' ')) name = name.replace(/-+/g, ' ');
+  name = name.replace(/\s+/g, ' ').trim();
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** The bars, counted as the staff counts them, that two hands and two feet can't play as written. */
+function unplayableBars(song: Song): number[] {
+  return playOrder(song).flatMap((p, i) => (p.bar.notes.some((n) => n.optional) ? [i + 1] : []));
+}
+
+/** "4, 9 and 12", or the first few and how many more. */
+function barList(bars: number[]): string {
+  const shown = bars.slice(0, 4).join(', ');
+  return bars.length > 4 ? t('{list} and {n} more', { list: shown, n: bars.length - 4 }) : shown;
+}
+
+/** What to check in a song made from a MIDI file. */
+function midiWarning(w: MidiWarning): string {
+  if (w.code === 'dropped') return t('Notes on sounds with no pad here were left out (MIDI notes {notes}).', { notes: w.notes.join(', ') });
+  if (w.code === 'rough') return t('Some strokes fell between the steps that can be written and were moved to the nearest one.');
+  if (w.code === 'tempo') return t('Tempos outside {min} to {max} BPM were brought inside that range.', { min: MIN_BPM, max: MAX_BPM });
+  return t('Nothing was on the drum channel (10), so every channel was read as drums.');
+}
+
 function Library({ onPicked }: { onPicked: (id: string) => void }) {
   const list = useSongs();
   const [errors, setErrors] = useState<string[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
   const [pasting, setPasting] = useState(false);
   const [text, setText] = useState('');
   const [copied, setCopied] = useState(false);
@@ -64,15 +93,27 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         setText(TEMPLATE);
       });
 
-  const add = (source: string, name = t('This file')) => {
+  const add = (source: string, name = t('This file'), converted: MidiWarning[] = []) => {
     const r = songs.add(source);
-    setWarnings(r.ok && r.warnings.length ? [t('{name} was added. Some bars need more than two hands or a double pedal, so the strokes no one could reach there are not counted as misses:', { name }), ...r.warnings] : []);
     if (r.ok) {
+      const added = songs.list().find((s) => s.id === r.id)!;
+      const hard = unplayableBars(added.song);
+      toast(t('{name} was added.', { name: added.song.title }), [
+        ...converted.map(midiWarning),
+        ...(hard.length ? [t('Some bars need more than two hands or a double pedal: {list}. The strokes no one could reach there do not count as misses.', { list: barList(hard) })] : []),
+      ]);
       setErrors([]);
       setText('');
       setPasting(false);
       onPicked(r.id);
     } else setErrors([t('{name} cannot be used:', { name }), ...r.errors]);
+  };
+
+  /** Turns a MIDI file into a song and adds it. */
+  const convert = (file: string, bytes: Uint8Array) => {
+    const r = midiToSong(bytes, titleOf(file), (a, b) => (a === b ? t('Bar {n}', { n: a }) : t('Bars {a}–{b}', { a, b })));
+    if (r.ok) return add(r.text, file, r.warnings);
+    setErrors([t('{name} cannot be used:', { name: file }), ...midiProblem(r.problem)]);
   };
 
   return (
@@ -90,6 +131,20 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
                 const file = e.currentTarget.files?.[0];
                 e.currentTarget.value = '';
                 if (file) add(await file.text(), file.name);
+              }}
+            />
+          </label>
+          <label class="button">
+            {t('Import MIDI')}
+            <input
+              type="file"
+              accept=".mid,.midi,audio/midi,audio/x-midi"
+              hidden
+              onChange={async (e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (!file) return;
+                convert(file.name, new Uint8Array(await file.arrayBuffer()));
               }}
             />
           </label>
@@ -115,17 +170,6 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
           <strong>{errors[0]}</strong>
           <ul class="song-errors">
             {errors.slice(1).map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {warnings.length > 0 && (
-        <div class="notice" role="status">
-          <strong>{warnings[0]}</strong>
-          <ul class="song-errors">
-            {warnings.slice(1).map((e) => (
               <li key={e}>{e}</li>
             ))}
           </ul>
@@ -161,20 +205,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
   );
 }
 
-/** The app's round stepper: − and + around a number that can also be typed. */
-function Step(props: { label: string; value: number; min: number; max: number; step?: number; disabled?: boolean; onChange: (n: number) => void }) {
-  const { value, min, max, step = 1 } = props;
-  const set = (n: number) => props.onChange(Math.max(min, Math.min(max, Math.round(n))));
-  return (
-    <span class="stepper" role="group" aria-label={props.label}>
-      <button type="button" aria-label={t('{label}: less', { label: props.label })} disabled={props.disabled || value <= min} onClick={() => set(value - step)}>−</button>
-      <input type="number" min={min} max={max} value={value} disabled={props.disabled} aria-label={props.label} onChange={(e) => e.currentTarget.value !== '' && set(e.currentTarget.valueAsNumber)} />
-      <button type="button" aria-label={t('{label}: more', { label: props.label })} disabled={props.disabled || value >= max} onClick={() => set(value + step)}>+</button>
-    </span>
-  );
-}
-
-function Player({ song }: { song: Listed }) {
+function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
   const { settings } = useStore();
@@ -194,6 +225,8 @@ function Player({ song }: { song: Listed }) {
   const runner = useRef<Runner | null>(null);
   const starting = useRef(false);
   const endedAt = useRef(-Infinity);
+  const head = useRef<HTMLDivElement>(null);
+  const away = useScrolledPast(head);
   /** The bars of the run in progress, if it is one that is graded. */
   const ran = useRef<Played[] | null>(null);
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
@@ -209,14 +242,7 @@ function Player({ song }: { song: Listed }) {
   const running = snap !== null && snap.phase !== 'done';
 
   // The first bar of each part, with its name.
-  const labels = useMemo(() => {
-    const out: Record<number, string> = {};
-    all.forEach((p, i) => {
-      const s = song.song.sections[p.section]!;
-      if (i === 0 || all[i - 1]!.section !== p.section || all[i - 1]!.round !== p.round) out[i] = p.round ? `${s.name} (${p.round + 1}/${s.repeat})` : s.name;
-    });
-    return out;
-  }, [all]);
+  const labels = useMemo(() => partLabels(song.song, all), [all]);
   /** The bars each section takes, with all its repeats. */
   const spans = useMemo(() => song.song.sections.map((_, i) => [all.findIndex((p) => p.section === i), all.findLastIndex((p) => p.section === i)] as [number, number]), [all]);
   const whole = range[0] === 0 && range[1] === all.length - 1;
@@ -279,7 +305,6 @@ function Player({ song }: { song: Listed }) {
     runner.current = null;
     endedAt.current = performance.now();
     setSnap(null);
-    setLoop(false);
     // Stopping early still counts what was played; listening first does not.
     if (played) recordPracticeTime(seconds);
     // The results are everything judged so far, over every pass.
@@ -356,7 +381,10 @@ function Player({ song }: { song: Listed }) {
   return (
     <section class="lesson song-player" aria-label={song.song.title}>
       <div class="song-head">
-        <h2>{song.song.title}</h2>
+        <div class="song-title" ref={head}>
+          <BackButton onClick={onClose} />
+          {running ? <h2>{song.song.title}</h2> : <TitleField id="song-name" label={t('Song name')} value={song.song.title} max={80} onRename={(name) => songs.rename(song.id, name)} />}
+        </div>
         <p class="song-meta">
           <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
           {tn('{n} bars', all.length)}
@@ -375,12 +403,12 @@ function Player({ song }: { song: Listed }) {
       </div>
 
       <div class="song-strip">
+        {away && <StripLead title={song.song.title} onBack={onClose} />}
         <div class="song-group">
           <span class="song-label">{t('Bars')}</span>
-          <Step label={t('First bar')} value={from + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([n - 1, Math.max(to, n - 1)])} />
+          <NumberField id="first-bar" label={t('First bar')} value={from + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([n - 1, Math.max(to, n - 1)])} />
           <span class="song-label">{t('to')}</span>
-          <Step label={t('Last bar')} value={to + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([Math.min(from, n - 1), n - 1])} />
-          <span class="song-count">{tn('{n} bars', to - from + 1)}</span>
+          <NumberField id="last-bar" label={t('Last bar')} value={to + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([Math.min(from, n - 1), n - 1])} />
         </div>
         <div class="song-group">
           <span class="song-label">{t('Tempo')}</span>
@@ -421,7 +449,10 @@ function Player({ song }: { song: Listed }) {
             {rich(kit ? 'Hit {pad} to start.' : 'Hit {pad} to start (or press Enter).', { pad: <strong>{padName(settings.padNext)}</strong> })}{' '}
             <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first ({pad})', { pad: padName(settings.padListen) })}</button>
           </p>
-          <button type="button" class="primary" onClick={() => void begin(false)}>{done ? t('Play again') : t('Start')}</button>
+          <span class="idle-actions">
+            {away && <TopButton />}
+            <button type="button" class="primary" onClick={() => void begin(false)}>{done ? t('Play again') : t('Start')}</button>
+          </span>
         </div>
       ) : (
         <div class="running">
@@ -480,12 +511,23 @@ function Score({ done, song }: { done: Finished; song: Listed }) {
 
 export function Songs() {
   const list = useSongs();
-  const [picked, setPicked] = useState<string | null>(null);
-  const song = list.find((s) => s.id === picked) ?? null;
+  const lists = useSetlists();
+  /** A song or a setlist, shown above the library. */
+  const [picked, setPicked] = useState<{ song: string } | { setlist: string } | null>(null);
+  const song = picked && 'song' in picked ? (list.find((s) => s.id === picked.song) ?? null) : null;
+  const setlist = picked && 'setlist' in picked ? (lists.find((s) => s.id === picked.setlist) ?? null) : null;
+  // The player opens above the lists, so a pick from far down the page goes up to it.
+  useEffect(() => {
+    if (!picked) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }, [picked]);
   return (
     <div class="practice songs">
-      {song && <Player key={song.id} song={song} />}
-      <Library onPicked={setPicked} />
+      {song && <Player key={song.id} song={song} onClose={() => setPicked(null)} />}
+      {setlist && <SetlistPlayer key={setlist.id} setlist={setlist} onClose={() => setPicked(null)} />}
+      <Library onPicked={(id) => setPicked({ song: id })} />
+      <Setlists picked={setlist?.id ?? null} onPicked={(id) => setPicked({ setlist: id })} />
     </div>
   );
 }

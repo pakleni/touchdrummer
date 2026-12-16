@@ -53,6 +53,19 @@ export const songs = {
     change([...saved, { id, text }]);
     return { ok: true, id, warnings: p.warnings };
   },
+  /** Gives a song a new name, keeping the rest of its file as it was written. */
+  rename(id: string, title: string) {
+    const clean = title.trim().slice(0, 80);
+    const at = saved.findIndex((s) => s.id === id);
+    if (!clean || at < 0) return;
+    const text = saved[at]!.text;
+    // The song's own "title" is the first one outside a string; a name with a quote in it is escaped, so it can't match.
+    let next = text.replace(/(?<!\\)"title"(\s*:\s*)"(?:[^"\\]|\\.)*"/, (_, colon: string) => `"title"${colon}${JSON.stringify(clean)}`);
+    const p = parseSong(next);
+    if (!p.ok || p.song.title !== clean) next = JSON.stringify({ ...JSON.parse(text), title: clean }, null, 2);
+    if (!parseSong(next).ok) return;
+    change(saved.map((s, i) => (i === at ? { ...s, text: next } : s)));
+  },
   remove(id: string) {
     change(saved.filter((s) => s.id !== id));
   },

@@ -1,6 +1,6 @@
 import { type Progress, reviveProgress } from '../../src/core/progress.ts';
 import { parseSong } from '../../src/core/song.ts';
-import { isSavedSong, MAX_SONGS, MAX_SONGS_CHARS, type SavedSong } from '../../src/core/sync.ts';
+import { isSavedSetlist, isSavedSong, MAX_SETLISTS, MAX_SONGS, MAX_SONGS_CHARS, type SavedSetlist, type SavedSong } from '../../src/core/sync.ts';
 
 /** The most a person's data may weigh. Practice history is about 230 KB at its fullest. */
 export const MAX_BYTES = 1_000_000;
@@ -18,6 +18,7 @@ export interface Synced {
   settings: Record<string, string | number>;
   progress: Progress;
   songs?: SavedSong[];
+  setlists?: SavedSetlist[];
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -46,6 +47,11 @@ export function checkData(data: unknown): Synced | null {
       }
       if (songs.reduce((n, s) => n + s.text.length, 0) > MAX_SONGS_CHARS) return null;
       if (songs.length) synced.songs = songs;
+    }
+    if (data.setlists !== undefined) {
+      if (!Array.isArray(data.setlists) || data.setlists.length > MAX_SETLISTS || !data.setlists.every(isSavedSetlist)) return null;
+      const setlists = data.setlists.map(({ id, name, songs }) => ({ id, name, songs: [...songs] }));
+      if (setlists.length) synced.setlists = setlists;
     }
     return synced;
   } catch {
