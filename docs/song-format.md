@@ -112,6 +112,20 @@ A step is an equal share of the bar, so in 6/8:
 
 In 6/8 and other compound signatures the staff beams the eighths in threes. Odd signatures such as 5/8 and 7/8 group them as twos with a three at the end.
 
+## From a MIDI file
+
+**Import MIDI** on the Songs page turns a Standard MIDI File (`.mid`) into a song in this format. Export it afterwards to fix anything by hand.
+
+- The drums are read from channel 10 as General MIDI notes (kick 35–36, snare 37–40, hi-hat 42, open hi-hat 46, foot 44, toms 41–50, crash 49/52/55/57, ride 51/53/59). If nothing is on channel 10, every channel is read. Sounds with no pad here, such as a cowbell, are left out and listed.
+- The file's time signatures cut it into bars. 2/2 is written as 4/4, and an even number of sixteenths, such as 12/16, as eighths. Odd sixteenths can't be written.
+- Each bar goes on the coarsest grid that holds its strokes, so a slightly loose performance still lands on its eighths or sixteenths. Two strokes on one step of the snare or a tom make a flam, three make a drag. A stroke much softer than that pad usually is becomes a ghost note, and one much harder an accent.
+- The tempo map is kept: a bar whose tempo differs from the song's gets its own `bpm`.
+- Markers in the file name the sections. Without them, a run of one bar played again and again becomes one section with a `repeat`. Bars of silence before the drums come in are left out.
+
+## Setlists
+
+A setlist plays songs back to back. Each song starts with a count-in bar at its own tempo. The tempo setting scales every song in the list. Click a song to start from it. At the end you see how each song went. Setlists are saved with your songs and follow your account when you are signed in.
+
 ## If a file is refused
 
 The page lists every problem it found and where, for example `sections[1].bars[0] (Verse): "cowbell" is not a pad`. Fix those and import again.

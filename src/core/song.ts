@@ -78,7 +78,7 @@ const MAX_ERRORS = 12;
 const writable = new Map<string, number[]>();
 
 /** How many steps a pad's string may have in this signature: the counts that divide the bar and that the staff can write. */
-function stepCounts(sig: TimeSig): number[] {
+export function stepCounts(sig: TimeSig): number[] {
   let counts = writable.get(sig.text);
   if (!counts) {
     counts = [];

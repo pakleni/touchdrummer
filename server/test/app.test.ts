@@ -223,6 +223,20 @@ test('songs that the app would not open, or too many, are refused rather than st
   assert.equal((await send(Array.from({ length: fits + 1 }, (_, i) => big(String(i))))).status, 400, 'over the budget all songs share');
 });
 
+test('setlists are saved with the songs, and bad ones are refused', async () => {
+  const { call, put, signIn } = await dataSetup();
+  const cookie = await signIn();
+  const get = async () => ((await (await call('/api/data', { headers: { Cookie: cookie } })).json()) as { data: { setlists?: unknown[] } }).data;
+  const list = { id: 'l', name: 'Gig', songs: ['a', 'a'], extra: 1 };
+  assert.equal((await put('/api/data', { baseVersion: 0, data: mine({ songs: [{ id: 'a', text: SONG }], setlists: [list] }) }, cookie)).status, 200);
+  assert.deepEqual((await get()).setlists, [{ id: 'l', name: 'Gig', songs: ['a', 'a'] }]);
+  const send = (setlists: unknown) => put('/api/data', { baseVersion: 1, data: mine({ setlists }) }, cookie);
+  assert.equal((await send([{ id: 'l', name: '', songs: [] }])).status, 400, 'a setlist needs a name');
+  assert.equal((await send([{ id: 'l', name: 'x', songs: [1] }])).status, 400);
+  assert.equal((await send([{ id: 'l', name: 'x', songs: Array(51).fill('a') }])).status, 400);
+  assert.equal((await send(Array.from({ length: 21 }, (_, i) => ({ id: String(i), name: 'x', songs: [] })))).status, 400);
+});
+
 test('a device that is behind is refused and told the current version', async () => {
   const { put, signIn, call } = await dataSetup();
   const cookie = await signIn();
