@@ -1,5 +1,5 @@
 import { type Progress, reviveProgress } from '../../src/core/progress.ts';
-import { parseSong } from '../../src/core/song.ts';
+import { SONG_FORMAT } from '../../src/core/song.ts';
 import { isSavedSetlist, isSavedSong, MAX_SETLISTS, MAX_SONGS, MAX_SONGS_CHARS, type SavedSetlist, type SavedSong } from '../../src/core/sync.ts';
 
 /** The most a person's data may weigh. Practice history is about 230 KB at its fullest. */
@@ -24,11 +24,21 @@ export interface Synced {
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * What a person sends, cleaned up: only the settings that sync, progress put through the app's own reader, no recordings. Null if it isn't usable.
- * `stored` is what the server already holds for them: a song kept there with the very same text was read in full when it was saved,
- * so it isn't read again. Reading every song on every save takes longer than a request may run once there are a few dozen.
+ * Whether a song's text is a song file at all: JSON with the song format's name. The server doesn't read the bars. Songs only ever go back
+ * to the person who saved them, the app reads each one in full when it loads it and skips one it can't, and reading every bar of a few
+ * dozen songs takes longer than a request may run. It also leaves the server out of changes to the song format.
  */
-export function checkData(data: unknown, stored: unknown = null): Synced | null {
+function looksLikeSong(text: string): boolean {
+  try {
+    const song: unknown = JSON.parse(text);
+    return isObject(song) && song.format === SONG_FORMAT;
+  } catch {
+    return false;
+  }
+}
+
+/** What a person sends, cleaned up: only the settings that sync, progress put through the app's own reader, no recordings. Null if it isn't usable. */
+export function checkData(data: unknown): Synced | null {
   if (!isObject(data) || !isObject(data.settings) || !isObject(data.progress)) return null;
   try {
     const progress = reviveProgress(data.progress);
@@ -42,13 +52,11 @@ export function checkData(data: unknown, stored: unknown = null): Synced | null 
     }
     const synced: Synced = { settings, progress };
     if (data.songs !== undefined) {
-      // Only songs the app itself would accept, so a bad document can't be stored and then fail on every device.
+      // Songs of the right shape and size whose text is a song file; the app reads the bars itself.
       if (!Array.isArray(data.songs) || data.songs.length > MAX_SONGS) return null;
-      const known = new Map<string, string>();
-      if (isObject(stored) && Array.isArray(stored.songs)) for (const s of stored.songs) if (isSavedSong(s)) known.set(s.id, s.text);
       const songs: SavedSong[] = [];
       for (const s of data.songs) {
-        if (!isSavedSong(s) || (known.get(s.id) !== s.text && !parseSong(s.text).ok)) return null;
+        if (!isSavedSong(s) || !looksLikeSong(s.text)) return null;
         songs.push({ id: s.id, text: s.text });
       }
       if (songs.reduce((n, s) => n + s.text.length, 0) > MAX_SONGS_CHARS) return null;
