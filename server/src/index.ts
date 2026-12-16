@@ -78,7 +78,9 @@ export function createApp(deps: Deps = { keys: googleKeys, now: Date.now }) {
     } catch {
       return c.json({ error: 'not json' }, 400);
     }
-    const checked = checkData(body.data);
+    // What is stored already, so songs that haven't changed aren't read again.
+    const before = await c.env.DB.prepare('SELECT data FROM users WHERE id = ?').bind(id).first<{ data: string | null }>();
+    const checked = checkData(body.data, before?.data ? JSON.parse(before.data) : null);
     if (!Number.isInteger(body.baseVersion) || (body.baseVersion as number) < 0 || !checked) return c.json({ error: 'not usable data' }, 400);
     const json = JSON.stringify(checked);
     if (json.length > MAX_BYTES) return c.json({ error: 'too big' }, 413);
