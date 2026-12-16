@@ -210,7 +210,7 @@ test('songs are saved with the rest, and a document without them stays as it was
   assert.deepEqual((await get()).songs, [{ id: 'a', text: SONG }]);
 });
 
-test('songs that the app would not open, or too many, are refused rather than stored', async () => {
+test('songs that are not song files, or too many, are refused rather than stored', async () => {
   const { put, signIn } = await dataSetup();
   const cookie = await signIn();
   const send = (songs: unknown) => put('/api/data', { baseVersion: 0, data: mine({ songs }) }, cookie);
@@ -224,14 +224,13 @@ test('songs that the app would not open, or too many, are refused rather than st
   assert.equal((await send(Array.from({ length: fits + 1 }, (_, i) => big(String(i))))).status, 400, 'over the budget all songs share');
 });
 
-test('a song already stored with the same text is not read again; a new or changed one is', () => {
-  const data = (songs: unknown) => ({ settings: {}, progress: {}, songs });
-  // Text the app would refuse: accepted only because the server holds exactly this already.
-  const odd = { id: 'a', text: '{"format":"touchdrummer-song"}' };
-  assert.ok(checkData(data([odd]), data([odd])), 'unchanged, so not read');
-  assert.equal(checkData(data([odd]), null), null, 'new, so read and refused');
-  assert.equal(checkData(data([odd]), data([{ id: 'a', text: SONG }])), null, 'changed, so read and refused');
-  assert.equal(checkData(data([{ id: 'b', text: odd.text }]), data([odd])), null, 'same text under another id is read');
+test('songs are checked for shape, size and being a song file, not read bar by bar', () => {
+  const data = (text: string) => ({ settings: {}, progress: {}, songs: [{ id: 'a', text }] });
+  assert.ok(checkData(data(SONG)));
+  assert.ok(checkData(data('{"format":"touchdrummer-song","version":99,"sections":"anything"}')), 'a newer or odd song file is the app\'s to read');
+  assert.equal(checkData(data('not json')), null);
+  assert.equal(checkData(data('{"format":"something-else"}')), null);
+  assert.equal(checkData(data('["touchdrummer-song"]')), null);
 });
 
 test('setlists are saved with the songs, and bad ones are refused', async () => {
