@@ -406,4 +406,6 @@ export const en = {
   'Find a song': 'Find a song',
   'No songs match.': 'No songs match.',
   'Done': 'Done',
+  'Move {title}': 'Move {title}',
+  'Drag to reorder, or use the arrow keys': 'Drag to reorder, or use the arrow keys',
 };

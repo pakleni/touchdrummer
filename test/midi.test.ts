@@ -83,7 +83,7 @@ test('a file that is not MIDI, or keeps time in SMPTE, is refused', () => {
 
 test('a groove becomes one bar played as many times as the file plays it, on the coarsest grid', () => {
   const r = convert(smf([[meta(0, 0x03, 'Rock'), tempo(0, 96)], [0, 1, 2, 3].flatMap(rock)]));
-  assert.equal(r.title, 'Rock');
+  assert.equal(r.title, 'file', 'named after the file, not the track');
   const p = parseSong(r.text);
   assert.ok(p.ok);
   if (!p.ok) return;
@@ -102,11 +102,22 @@ test('a slightly loose performance still lands on the grid it was meant for', ()
   assert.deepEqual(JSON.parse(r.text).sections[0].bars[0], { hihat: 'xxxxxxxx', snare: '-x-x', kick: 'xx' });
 });
 
+test('a lone stroke late in a bar stays where it was played, not on the next beat', () => {
+  // An open hi-hat a sixteenth before the groove comes in, then a bar of rock.
+  const r = convert(smf([[hit(1920 - 120, 46), ...rock(1)]]));
+  assert.deepEqual(JSON.parse(r.text).sections[0].bars[0], { openhat: '---------------x' });
+});
+
 test('soft and hard strokes become ghost notes and accents, two together on the snare a flam', () => {
   const s = [hit(0, 36), hit(480, 38, 100), hit(720, 38, 30), hit(960, 38, 100), hit(1440, 38, 127), hit(1440 - 20, 38, 40)];
   const lanes = JSON.parse(convert(smf([[...s, hit(1200, 38, 100), hit(1680, 38, 100)]])).text).sections[0].bars[0];
   assert.equal(lanes.snare, '--xgxxfx');
   assert.equal(lanes.kick, 'x');
+});
+
+test('the same note written twice on one tick is one stroke, not a flam', () => {
+  const r = convert(smf([[hit(0, 36), hit(480, 38), hit(480, 38), hit(1440, 45), hit(1440, 47)]]));
+  assert.deepEqual(JSON.parse(r.text).sections[0].bars[0], { kick: 'x', snare: '-x--', tom2: '---x' });
 });
 
 test('the tempo map: a tempo change mid-song gives those bars their own bpm', () => {
@@ -129,6 +140,10 @@ test('signatures: changes, 2/2 written as 4/4, and silence before the drums left
   assert.equal(order.length, 3, 'the empty first bar is gone');
   assert.deepEqual(order.map((b) => b.bar.time ?? '4/4'), ['4/4', '6/8', '6/8']);
   assert.equal(midiToSong(smf([[sig(0, 7, 16)], [hit(0, 36)]]), 'x', name).ok, false, 'odd sixteenths have no place in the app');
+  // Some files start with a tiny empty bar, such as one sixteenth in 1/16, before the song: it is dropped with the silence.
+  const pickup = convert(smf([[sig(0, 1, 16), sig(120, 4, 4)], rock(0).map((e) => ({ ...e, tick: e.tick + 120 }))]));
+  assert.deepEqual(JSON.parse(pickup.text).sections[0].bars, [{ hihat: 'xxxxxxxx', snare: '-x-x', kick: 'xx' }]);
+  assert.equal(midiToSong(smf([[sig(0, 1, 16), sig(120, 4, 4)], [hit(0, 36), ...rock(0).map((e) => ({ ...e, tick: e.tick + 120 }))]]), 'x', name).ok, false, 'but not when drums are in it');
 });
 
 test('markers name the sections, and sounds with no pad are left out with a warning', () => {
@@ -152,7 +167,7 @@ test('drum notes on no pad are left out and listed, however many there are', () 
   assert.deepEqual(r.warnings, [{ code: 'dropped', count: 8, notes: [3] }]);
 });
 
-test('a generic track name is not taken for the title', () => {
-  assert.equal(convert(smf([[meta(0, 0x03, 'Drumset')], rock(0)])).title, 'file');
+test('a file with several instruments and no drum channel has no drums', () => {
+  assert.deepEqual(midiToSong(smf([[hit(0, 36, 100, 0), hit(480, 38, 100, 1)]]), 'x', name), { ok: false, problem: { code: 'no-drums' } });
 });
 

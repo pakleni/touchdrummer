@@ -194,7 +194,9 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   const warnings: MidiWarning[] = [];
   const map = defaultNoteMap();
   let notes = file.notes.filter((n) => n.channel === 9);
-  if (!notes.length) {
+  // With no drum channel, only a file that has a single channel is read as drums: a drum part exported on the wrong one.
+  // A file with several instruments and no drum channel has no drums, and its melodies must not be read as some.
+  if (!notes.length && new Set(file.notes.map((n) => n.channel)).size === 1) {
     notes = file.notes;
     if (notes.some((n) => map[n.note])) warnings.push({ code: 'channels' });
   }
@@ -208,7 +210,6 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   if (!tempos.length || tempos[0]!.tick > 0) tempos.unshift({ tick: 0, us: 500_000 });
   const sigs = [...file.sigs].sort((a, b) => a.tick - b.tick);
   if (!sigs.length || sigs[0]!.tick > 0) sigs.unshift({ tick: 0, num: 4, den: 4 });
-  for (const s of sigs) if (!appTime(s.num, s.den)) return { ok: false, problem: { code: 'time', sig: `${s.num}/${s.den}` } };
 
   /** Microseconds from tick `a` to tick `b`, through the tempo changes between. */
   const usBetween = (a: number, b: number) => {
@@ -222,14 +223,15 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   };
 
   // Bars, from the signatures. A signature that doesn't fall on a bar line starts at the next one.
+  // One the app can't write (such as 1/16) is only a problem if a bar that is kept has it: a short empty bar before the drums is dropped.
   const last = hits.at(-1)!.tick;
-  const spans: { start: number; len: number; time: TimeSig }[] = [];
+  const spans: { start: number; len: number; time: TimeSig | null; sig: string }[] = [];
   let sigAt = 0;
   for (let start = 0; start <= last; ) {
     while (sigAt + 1 < sigs.length && sigs[sigAt + 1]!.tick <= start) sigAt++;
     const s = sigs[sigAt]!;
     const len = Math.round((s.num * ppq * 4) / s.den);
-    spans.push({ start, len, time: appTime(s.num, s.den)! });
+    spans.push({ start, len, time: appTime(s.num, s.den), sig: `${s.num}/${s.den}` });
     start += len;
   }
 
@@ -246,30 +248,43 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   let rough = 0;
   let clamped = false;
   let h = 0;
-  const bars: BarOut[] = spans.map(({ start, len, time }) => {
+  const bars: (BarOut | { time: null; sig: string; lanes: BarOut['lanes'] })[] = spans.map(({ start, len, time, sig }) => {
     // A stroke a little before the bar line belongs to the bar it starts.
     const slack = len / 64;
     const inBar: typeof hits = [];
     while (h < hits.length && hits[h]!.tick < start + len - slack) inBar.push(hits[h++]!);
+    // A bar the app can't write: marked as holding strokes if it has any, so it is refused below unless it comes before the drums.
+    if (!time) return { time: null, sig, lanes: inBar.length ? { kick: 'x' } : {} };
     const counts = stepCounts(time);
-    // The coarsest grid that puts every stroke within a sixth of a step of where it was played.
-    let n = counts.find((c) => inBar.every((x) => Math.abs(((x.tick - start) * c) / len - Math.round(((x.tick - start) * c) / len)) <= 1 / 6));
+    // The coarsest grid that puts every stroke within a sixth of a step of where it was played, and never more than a
+    // 32nd note away, so a lone stroke late in a sparse bar isn't pulled onto a far-off beat. A stroke that would round
+    // onto the next bar line doesn't fit the grid either.
+    const fits = (c: number) =>
+      inBar.every((x) => {
+        const at = ((x.tick - start) * c) / len;
+        const step = Math.round(at);
+        return step < c && (Math.abs(at - step) * len) / c <= Math.min(len / c / 6, ppq / 8);
+      });
+    let n = counts.find(fits);
     if (n === undefined) {
       n = counts.at(-1)!;
       rough++;
     }
-    const cells: Partial<Record<Instrument, { v: number }[][]>> = {};
+    const cells: Partial<Record<Instrument, { v: number; tick: number }[][]>> = {};
     for (const x of inBar) {
       const step = Math.min(n - 1, Math.max(0, Math.round(((x.tick - start) * n) / len)));
-      ((cells[x.inst] ??= Array.from({ length: n }, () => []))[step]!).push({ v: x.velocity });
+      ((cells[x.inst] ??= Array.from({ length: n }, () => []))[step]!).push({ v: x.velocity, tick: x.tick });
     }
     // An open hi-hat and a closed one on the same step is an open one.
     if (cells.openhat && cells.hihat) cells.openhat.forEach((c, i) => c.length && (cells.hihat![i] = []));
     const lanes: BarOut['lanes'] = {};
-    for (const [inst, steps] of Object.entries(cells) as [Instrument, { v: number }[][]][]) {
+    for (const [inst, steps] of Object.entries(cells) as [Instrument, { v: number; tick: number }[][]][]) {
       const chars = steps.map((c) => {
         if (!c.length) return '-';
-        if (c.length > 1 && GRACE_PADS.includes(inst)) return c.length > 2 ? 'd' : 'f';
+        // Strokes a hair apart are a flam or a drag; notes on the very same tick (one sound written twice, or two toms
+        // that are the same pad here) are one stroke.
+        const apart = new Set(c.map((x) => x.tick)).size;
+        if (apart > 1 && GRACE_PADS.includes(inst)) return apart > 2 ? 'd' : 'f';
         return strength(inst, Math.max(...c.map((x) => x.v)));
       });
       if (chars.some((c) => c !== '-')) lanes[inst] = coarsest(chars, counts);
@@ -288,7 +303,9 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   // Bars of silence before the drums come in are left out.
   const lead = bars.findIndex((b) => Object.keys(b.lanes).length);
   const firstBar = spans[lead]!.start;
-  const kept = bars.slice(lead);
+  const unwritable = bars.slice(lead).find((b) => !b.time);
+  if (unwritable && !unwritable.time) return { ok: false, problem: { code: 'time', sig: unwritable.sig } };
+  const kept = bars.slice(lead) as BarOut[];
   const song = kept[0]!;
   const round = (n: number) => Math.round(n * 10) / 10;
   const songBpm = round((song.quarters * PPQ) / song.time.beat);
@@ -302,7 +319,8 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   });
 
   const sections = splitSections(written, file, spans.slice(lead), firstBar, section);
-  const title = (file.name && !/^(drums?|drum ?(set|kit|track)s?|percussion|track ?\d*|untitled|midi|standard)$/i.test(file.name) ? file.name : name).slice(0, 80).trim() || 'MIDI song';
+  // The title is the file's name: a track's name is nearly always an instrument's ("Drumset", "Batterie", "Vocals").
+  const title = name.slice(0, 80).trim() || 'MIDI song';
   const text = songText({ format: SONG_FORMAT, version: SONG_VERSION, title, bpm: songBpm, time: song.time.text }, sections);
   const parsed = parseSong(text);
   if (!parsed.ok) return { ok: false, problem: { code: 'song', errors: parsed.errors } };

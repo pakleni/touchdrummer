@@ -59,10 +59,18 @@ function unplayableBars(song: Song): number[] {
   return playOrder(song).flatMap((p, i) => (p.bar.notes.some((n) => n.optional) ? [i + 1] : []));
 }
 
-/** "4, 9 and 12", or the first few and how many more. */
+/** "4, 9–16, 20": runs of bars as ranges, the first few of them and how many bars more. */
 function barList(bars: number[]): string {
-  const shown = bars.slice(0, 4).join(', ');
-  return bars.length > 4 ? t('{list} and {n} more', { list: shown, n: bars.length - 4 }) : shown;
+  const runs: [number, number][] = [];
+  for (const b of bars) {
+    const last = runs.at(-1);
+    if (last && b === last[1] + 1) last[1] = b;
+    else runs.push([b, b]);
+  }
+  const shown = runs.slice(0, 4);
+  const text = shown.map(([a, z]) => (a === z ? String(a) : `${a}–${z}`)).join(', ');
+  const rest = runs.slice(4).reduce((n, [a, z]) => n + z - a + 1, 0);
+  return rest ? t('{list} and {n} more', { list: text, n: rest }) : text;
 }
 
 /** What to check in a song made from a MIDI file. */
@@ -71,6 +79,74 @@ function midiWarning(w: MidiWarning): string {
   if (w.code === 'rough') return t('Some strokes fell between the steps that can be written and were moved to the nearest one.');
   if (w.code === 'tempo') return t('Tempos outside {min} to {max} BPM were brought inside that range.', { min: MIN_BPM, max: MAX_BPM });
   return t('Nothing was on the drum channel (10), so every channel was read as drums.');
+}
+
+/** The library, in the person's own order: a grip on each row drags it to another place, or moves it with the arrow keys. */
+function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) => void }) {
+  /** The song being dragged and the place it would land. */
+  const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
+  const host = useRef<HTMLUListElement>(null);
+  const shown = drag ? (() => {
+    const rest = list.filter((s) => s.id !== drag.id);
+    rest.splice(drag.to, 0, list.find((s) => s.id === drag.id)!);
+    return rest;
+  })() : list;
+
+  /** Where a pointer at height `y` would drop the song: after every other row whose middle is above it. */
+  const placeAt = (id: string, y: number) =>
+    [...host.current!.children].filter((li) => (li as HTMLElement).dataset.id !== id).filter((li) => {
+      const r = li.getBoundingClientRect();
+      return r.top + r.height / 2 < y;
+    }).length;
+
+  const grab = (e: PointerEvent, id: string) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    grip.focus();
+    setDrag({ id, to: list.findIndex((s) => s.id === id) });
+    const move = (m: PointerEvent) => setDrag({ id, to: placeAt(id, m.clientY) });
+    const drop = (u: PointerEvent) => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', drop);
+      grip.removeEventListener('pointercancel', drop);
+      if (u.type === 'pointerup') songs.move(id, placeAt(id, u.clientY));
+      setDrag(null);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', drop);
+    grip.addEventListener('pointercancel', drop);
+  };
+
+  const nudge = (e: KeyboardEvent, id: string, at: number) => {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    songs.move(id, at + by);
+    // The grip keeps the keyboard after the row has moved.
+    requestAnimationFrame(() => host.current?.querySelector<HTMLElement>(`[data-id="${id}"] .song-grip`)?.focus());
+  };
+
+  return (
+    <ul class={`song-list song-library-list${drag ? ' dragging' : ''}`} ref={host}>
+      {shown.map((s, at) => (
+        <li key={s.id} data-id={s.id} class={drag?.id === s.id ? 'lifted' : undefined}>
+          {list.length > 1 && (
+            <button type="button" class="song-grip" aria-label={t('Move {title}', { title: s.song.title })} title={t('Drag to reorder, or use the arrow keys')} onPointerDown={(e) => grab(e, s.id)} onKeyDown={(e) => nudge(e, s.id, at)}>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+            </button>
+          )}
+          <button type="button" class="song-pick" onClick={() => onPicked(s.id)}>
+            <strong>{s.song.title}</strong>
+            <span>{s.song.time.text} · {tempoText(s.song)} · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
+          </button>
+          <button type="button" class="link" onClick={() => download(s)}>{t('Export')}</button>
+          <button type="button" class="link" onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>{t('Delete')}</button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function Library({ onPicked }: { onPicked: (id: string) => void }) {
@@ -185,18 +261,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
           .
         </p>
       ) : (
-        <ul class="song-list">
-          {list.map((s) => (
-            <li key={s.id}>
-              <button type="button" class="song-pick" onClick={() => onPicked(s.id)}>
-                <strong>{s.song.title}</strong>
-                <span>{s.song.time.text} · {tempoText(s.song)} · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
-              </button>
-              <button type="button" class="link" onClick={() => download(s)}>{t('Export')}</button>
-              <button type="button" class="link" onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>{t('Delete')}</button>
-            </li>
-          ))}
-        </ul>
+        <SongList list={list} onPicked={onPicked} />
       )}
       <p class="song-hint">
         {t('Songs are kept apart from your lesson progress: playing one never changes what you have mastered. They stay on this device unless you sign in, then they follow your account.')}

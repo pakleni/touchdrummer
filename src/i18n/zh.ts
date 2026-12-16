@@ -376,4 +376,6 @@ export const zh: Dict = {
   'Find a song': '查找歌曲',
   'No songs match.': '没有匹配的歌曲。',
   'Done': '完成',
+  'Move {title}': '移动 {title}',
+  'Drag to reorder, or use the arrow keys': '拖动以重新排序，或使用方向键',
 };

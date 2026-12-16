@@ -396,4 +396,6 @@ export const ar: Dict = {
   'Find a song': 'ابحث عن أغنية',
   'No songs match.': 'لا توجد أغانٍ مطابقة.',
   'Done': 'تم',
+  'Move {title}': 'نقل {title}',
+  'Drag to reorder, or use the arrow keys': 'اسحب لإعادة الترتيب، أو استخدم مفاتيح الأسهم',
 };

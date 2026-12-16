@@ -385,4 +385,6 @@ export const ur: Dict = {
   'Find a song': 'گانا تلاش کریں',
   'No songs match.': 'کوئی گانا نہیں ملا۔',
   'Done': 'ہو گیا',
+  'Move {title}': '{title} کو منتقل کریں',
+  'Drag to reorder, or use the arrow keys': 'ترتیب بدلنے کے لیے کھینچیں، یا تیر والی کلیدیں استعمال کریں',
 };
