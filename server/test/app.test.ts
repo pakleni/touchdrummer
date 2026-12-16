@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/index.ts';
 import { removeExpiredSessions } from '../src/record.ts';
 import { MAX_SONG_CHARS, MAX_SONGS_CHARS } from '../../src/core/sync.ts';
+import { checkData } from '../src/data.ts';
 import { claims, envWith, ORIGIN, signer, testDb } from './helpers.ts';
 
 const NOW = Date.UTC(2026, 11, 12, 12);
@@ -221,6 +222,16 @@ test('songs that the app would not open, or too many, are refused rather than st
   const big = (id: string) => ({ id, text: SONG + ' '.repeat(MAX_SONG_CHARS - SONG.length) });
   const fits = Math.floor(MAX_SONGS_CHARS / MAX_SONG_CHARS);
   assert.equal((await send(Array.from({ length: fits + 1 }, (_, i) => big(String(i))))).status, 400, 'over the budget all songs share');
+});
+
+test('a song already stored with the same text is not read again; a new or changed one is', () => {
+  const data = (songs: unknown) => ({ settings: {}, progress: {}, songs });
+  // Text the app would refuse: accepted only because the server holds exactly this already.
+  const odd = { id: 'a', text: '{"format":"touchdrummer-song"}' };
+  assert.ok(checkData(data([odd]), data([odd])), 'unchanged, so not read');
+  assert.equal(checkData(data([odd]), null), null, 'new, so read and refused');
+  assert.equal(checkData(data([odd]), data([{ id: 'a', text: SONG }])), null, 'changed, so read and refused');
+  assert.equal(checkData(data([{ id: 'b', text: odd.text }]), data([odd])), null, 'same text under another id is read');
 });
 
 test('setlists are saved with the songs, and bad ones are refused', async () => {

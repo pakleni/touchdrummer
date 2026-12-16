@@ -23,8 +23,12 @@ export interface Synced {
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** What a person sends, cleaned up: only the settings that sync, progress put through the app's own reader, no recordings. Null if it isn't usable. */
-export function checkData(data: unknown): Synced | null {
+/**
+ * What a person sends, cleaned up: only the settings that sync, progress put through the app's own reader, no recordings. Null if it isn't usable.
+ * `stored` is what the server already holds for them: a song kept there with the very same text was read in full when it was saved,
+ * so it isn't read again. Reading every song on every save takes longer than a request may run once there are a few dozen.
+ */
+export function checkData(data: unknown, stored: unknown = null): Synced | null {
   if (!isObject(data) || !isObject(data.settings) || !isObject(data.progress)) return null;
   try {
     const progress = reviveProgress(data.progress);
@@ -40,9 +44,11 @@ export function checkData(data: unknown): Synced | null {
     if (data.songs !== undefined) {
       // Only songs the app itself would accept, so a bad document can't be stored and then fail on every device.
       if (!Array.isArray(data.songs) || data.songs.length > MAX_SONGS) return null;
+      const known = new Map<string, string>();
+      if (isObject(stored) && Array.isArray(stored.songs)) for (const s of stored.songs) if (isSavedSong(s)) known.set(s.id, s.text);
       const songs: SavedSong[] = [];
       for (const s of data.songs) {
-        if (!isSavedSong(s) || !parseSong(s.text).ok) return null;
+        if (!isSavedSong(s) || (known.get(s.id) !== s.text && !parseSong(s.text).ok)) return null;
         songs.push({ id: s.id, text: s.text });
       }
       if (songs.reduce((n, s) => n + s.text.length, 0) > MAX_SONGS_CHARS) return null;
