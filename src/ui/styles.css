@@ -555,3 +555,12 @@ button.chip[aria-pressed="true"], button.chip[aria-pressed="true"]:hover:not(:di
 @keyframes picker-in { from { opacity: 0; transform: translateY(-0.3rem); } }
 @media (prefers-reduced-motion: reduce) { .song-picker-pop { animation: none; } }
 @media (max-width: 560px) { .setlist-player .song-head { position: relative; } .song-picker { position: static; } .song-picker-pop { left: 0; right: 0; width: auto; } }
+
+/* The library in the person's own order: a grip at the start of each row, and the row being moved lifted off the list. */
+.song-grip { flex: none; display: grid; place-items: center; width: 1.5rem; height: 2rem; margin-right: -0.55rem; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--axis); cursor: grab; touch-action: none; }
+.song-grip:hover, .song-grip:focus-visible { color: var(--ink); background: var(--sunken); }
+.song-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.song-grip svg { width: 1rem; height: 1rem; }
+.song-library-list.dragging, .song-library-list.dragging .song-grip { cursor: grabbing; user-select: none; }
+.song-library-list li.lifted { position: relative; z-index: 1; border-radius: 8px; border-bottom-color: transparent; background: var(--surface); box-shadow: var(--lift), 0 10px 24px -14px rgb(0 0 0 / 0.35); }
+.song-library-list li.lifted .song-grip { color: var(--accent); }

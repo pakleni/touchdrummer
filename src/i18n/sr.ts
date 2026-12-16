@@ -402,4 +402,6 @@ export const sr: Dict = {
   'Find a song': 'Pronađi pesmu',
   'No songs match.': 'Nijedna pesma ne odgovara.',
   'Done': 'Gotovo',
+  'Move {title}': 'Pomeri „{title}“',
+  'Drag to reorder, or use the arrow keys': 'Prevuci da promeniš redosled ili koristi strelice',
 };

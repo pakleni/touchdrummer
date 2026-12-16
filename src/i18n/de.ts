@@ -392,4 +392,6 @@ export const de: Dict = {
   'Find a song': 'Song suchen',
   'No songs match.': 'Keine passenden Songs.',
   'Done': 'Fertig',
+  'Move {title}': '{title} verschieben',
+  'Drag to reorder, or use the arrow keys': 'Zum Umsortieren ziehen oder die Pfeiltasten verwenden',
 };

@@ -404,4 +404,6 @@ export const ru: Dict = {
   'Find a song': 'Найти песню',
   'No songs match.': 'Ничего не найдено.',
   'Done': 'Готово',
+  'Move {title}': 'Переместить «{title}»',
+  'Drag to reorder, or use the arrow keys': 'Перетащи, чтобы изменить порядок, или используй стрелки',
 };

@@ -385,4 +385,6 @@ export const bn: Dict = {
   'Find a song': 'গান খুঁজুন',
   'No songs match.': 'কোনো গান মেলেনি।',
   'Done': 'হয়ে গেছে',
+  'Move {title}': '{title} সরান',
+  'Drag to reorder, or use the arrow keys': 'ক্রম বদলাতে টেনে আনুন, বা তীর কী ব্যবহার করুন',
 };

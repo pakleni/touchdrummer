@@ -385,4 +385,6 @@ export const hi: Dict = {
   'Find a song': 'गाना खोजें',
   'No songs match.': 'कोई गाना मेल नहीं खाता।',
   'Done': 'हो गया',
+  'Move {title}': '{title} को खिसकाएँ',
+  'Drag to reorder, or use the arrow keys': 'क्रम बदलने के लिए खींचें, या तीर कुंजियाँ इस्तेमाल करें',
 };

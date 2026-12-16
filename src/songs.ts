@@ -66,6 +66,14 @@ export const songs = {
     if (!parseSong(next).ok) return;
     change(saved.map((s, i) => (i === at ? { ...s, text: next } : s)));
   },
+  /** Puts a song at another place in the list. */
+  move(id: string, to: number) {
+    const from = saved.findIndex((s) => s.id === id);
+    if (from < 0 || to === from) return;
+    const next = saved.filter((s) => s.id !== id);
+    next.splice(Math.max(0, Math.min(next.length, to)), 0, saved[from]!);
+    change(next);
+  },
   remove(id: string) {
     change(saved.filter((s) => s.id !== id));
   },
