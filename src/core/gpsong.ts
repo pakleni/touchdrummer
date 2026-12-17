@@ -44,16 +44,11 @@ function ticksOf(rhythm: El | undefined): number {
   return q * PPQ;
 }
 
-interface MasterBar {
+interface MasterBar extends RepeatMarks {
   num: number;
   den: number;
   /** Each track's bar, by the track's place in the score. */
   bars: string[];
-  start: boolean;
-  /** How many times the stretch ending here is played, if a repeat ends here. */
-  end: number;
-  /** The passes through a repeat this bar is played on, if it is an alternate ending. */
-  endings: number[];
   section: string;
   jumps: boolean;
 }
@@ -73,30 +68,128 @@ function masterBar(el: El): MasterBar {
   };
 }
 
-/** The order the bars are played in, with repeats and alternate endings played out. */
-function playedOrder(bars: MasterBar[]): number[] {
-  const order: number[] = [];
-  let from = 0;
-  let pass = 1;
-  for (let i = 0; i < bars.length && order.length < 4000; ) {
-    const bar = bars[i]!;
-    if (bar.start && i !== from) {
-      from = i;
-      pass = 1;
+/** What the repeat order needs of a bar: whether a repeat starts or ends there, and which passes an alternate ending is for. */
+export interface RepeatMarks {
+  start: boolean;
+  /** How many times the stretch ending here is played, if a repeat ends here (0 if none does). */
+  end: number;
+  /** The passes, from 1, this bar is played on, if it is an alternate ending. */
+  endings: number[];
+}
+
+/** A stretch of bars that repeats: where it opens, its bars, and the bars that close it (a repeat can close more than once). */
+interface Group {
+  opening: number;
+  bars: number[];
+  closings: number[];
+}
+
+/**
+ * The repeats in a score, as Guitar Pro plays them: a start mark opens a repeat, nested inside one still open; a repeat
+ * with no start opens at the first bar; and once a repeat has closed, the bars after it stay in it until another
+ * start mark, so "start, end, bar, end" goes round the whole stretch again.
+ */
+function groupsOf(bars: RepeatMarks[]): Group[] {
+  const groupOf: Group[] = [];
+  let current: Group | null = null;
+  const open: Group[] = [];
+  let opened = 0;
+  bars.forEach((bar, i) => {
+    if (bar.start) {
+      if (current?.closings.length) {
+        open.pop();
+        opened--;
+      }
+      current = { opening: i, bars: [], closings: [] };
+      open.push(current);
+      opened++;
+    } else if (!current) {
+      current = { opening: i, bars: [], closings: [] };
+      open.push(current);
     }
-    if (bar.endings.length && !bar.endings.includes(pass)) {
-      i++;
-      continue;
-    }
-    order.push(i);
-    if (bar.end && pass < bar.end) {
-      pass++;
-      i = from;
-      continue;
-    }
+    current.bars.push(i);
+    groupOf[i] = current;
     if (bar.end) {
-      pass = 1;
-      from = i + 1;
+      current.closings.push(i);
+      // Nested repeats: an end closes the inner one, and the outer one carries on.
+      if (opened > 1) {
+        open.pop();
+        opened--;
+        current = open.at(-1) ?? null;
+      }
+    }
+  });
+  return groupOf;
+}
+
+/** A repeat being played: which pass it is on, and the alternate ending that bars after an ending carry on. */
+class Repeat {
+  readonly group: Group;
+  private readonly bars: RepeatMarks[];
+  private readonly withEndings: boolean;
+  private pass = 0;
+  /** Without endings, each closing counts its own repeats. */
+  private readonly done: number[];
+  private endings: number[] = [];
+  constructor(group: Group, bars: RepeatMarks[]) {
+    this.group = group;
+    this.bars = bars;
+    this.withEndings = group.bars.some((i) => bars[i]!.endings.length);
+    this.done = group.closings.map(() => 0);
+  }
+  /** Whether a bar is played this time round: a bar with no ending of its own carries on the one before it. */
+  played(i: number): boolean {
+    if (this.bars[i]!.endings.length) this.endings = this.bars[i]!.endings;
+    return !this.endings.length || this.endings.includes(this.pass + 1);
+  }
+  /** After a closing bar: go back to the opening, go on within the repeat, or go on with the repeat done. */
+  back(i: number, played: boolean): 'back' | 'on' | 'done' {
+    const closings = this.group.closings;
+    const last = i === closings.at(-1);
+    const count = this.bars[i]!.end;
+    if (this.withEndings) {
+      // A closing in an ending that isn't played this time is passed over, unless it is the last one: some files
+      // only put the repeat sign on the last ending, and then it counts every time.
+      if (!played && !last) return 'on';
+      if (this.pass < count - 1) {
+        this.pass++;
+        this.endings = [];
+        return 'back';
+      }
+      return last ? 'done' : 'on';
+    }
+    const k = closings.indexOf(i);
+    if (k < 0) return 'on';
+    if (this.done[k]! < count - 1) {
+      this.done[k]!++;
+      // A later closing goes round the earlier ones again.
+      for (let j = 0; j < k; j++) this.done[j] = 0;
+      this.endings = [];
+      return 'back';
+    }
+    return last ? 'done' : 'on';
+  }
+}
+
+/** The order the bars are played in, with repeats and alternate endings played out. Jumps such as D.S. are not followed. */
+export function playedOrder(bars: RepeatMarks[]): number[] {
+  const groupOf = groupsOf(bars);
+  const order: number[] = [];
+  const stack: Repeat[] = [];
+  for (let i = 0; i < bars.length && order.length < 4000; ) {
+    const group = groupOf[i]!;
+    // Only a repeat that is closed somewhere is played as one, from its opening.
+    if (group.closings.length && i === group.opening && !stack.some((r) => r.group === group)) stack.push(new Repeat(group, bars));
+    const repeat = stack.at(-1);
+    const played = !repeat || repeat.played(i);
+    if (played) order.push(i);
+    if (repeat && bars[i]!.end > 1) {
+      const next = repeat.back(i, played);
+      if (next === 'back') {
+        i = repeat.group.opening;
+        continue;
+      }
+      if (next === 'done') stack.pop();
     }
     i++;
   }

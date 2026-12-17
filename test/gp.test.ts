@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { gpToSong } from '../src/core/gpsong.ts';
+import { gpToSong, playedOrder, type RepeatMarks } from '../src/core/gpsong.ts';
 import { parseSong, playOrder, quarterBpm } from '../src/core/song.ts';
 import { parseXml } from '../src/core/xml.ts';
 import { unzip } from '../src/core/zip.ts';
@@ -127,6 +127,10 @@ test('zip and XML: a deflated file comes out whole, with CDATA, entities and att
   assert.equal(xml.children[1]!.name, 'c');
   assert.equal(xml.text, '<ok>');
   assert.equal(await unzip(bytes, 'missing'), null);
+  // A file that unpacks to more than the limit is refused rather than read to the end.
+  const big = zip({ 'Content/score.gpif': ' '.repeat(5000) });
+  await assert.rejects(unzip(big, 'Content/score.gpif', 1000), /too large/);
+  assert.equal((await unzip(big, 'Content/score.gpif', 10_000))!.length, 5000);
 });
 
 test('a drum track becomes a song: its sounds by their General MIDI notes, the title and tempo from the score', async () => {
@@ -192,6 +196,41 @@ test('repeats and alternate endings are played out, and a section is named where
   const r = await convert(gp(bars));
   assert.deepEqual(playOrder(r.song).map((p) => p.bar.notes[0]!.inst), ['kick', 'snare', 'kick', 'hihat', 'kick']);
   assert.deepEqual(JSON.parse(r.text).sections.map((s: { name: string }) => s.name), ['Verse', 'Out']);
+});
+
+test('repeats and alternate endings are played in the order Guitar Pro plays them', () => {
+  // Written as in alphaTab's own playback tests, which follow Guitar Pro: "ro" opens a repeat, "rc N" closes it to be
+  // played N times, "ae 1 3" is an alternate ending for passes 1 and 3, and "." is a plain bar.
+  const marks = (score: string): RepeatMarks[] =>
+    score.split('|').map((bar) => {
+      const end = /rc (\d+)/.exec(bar);
+      const endings = /ae ([\d ]+)/.exec(bar);
+      return { start: bar.includes('ro'), end: end ? Number(end[1]) : 0, endings: endings ? endings[1]!.trim().split(/\s+/).map(Number) : [] };
+    });
+  const cases: [string, string, number[]][] = [
+    ['a repeat', 'ro | rc 2 | .', [0, 1, 0, 1, 2]],
+    ['played four times', 'ro | rc 4 | .', [0, 1, 0, 1, 0, 1, 0, 1, 2]],
+    ['no start mark: from the first bar', '. | rc 2', [0, 1, 0, 1]],
+    ['an end on the first bar', 'rc 2 | .', [0, 0, 1]],
+    ['a start with no end', 'ro | . | .', [0, 1, 2]],
+    ['a start with no end, then a repeat', 'ro | . | ro | rc 2 | .', [0, 1, 2, 3, 2, 3, 4]],
+    ['two endings', 'ro | ae 1 rc 2 | ae 2 | .', [0, 1, 0, 2, 3]],
+    ['an ending of two bars', 'ro | ae 1 | ae 1 rc 2 | ae 2 | .', [0, 1, 2, 0, 3, 4]],
+    ['a second ending of two bars', 'ro | ae 1 rc 2 | ae 2 | ae 2 rc 2 | .', [0, 1, 0, 2, 3, 4]],
+    ['the sign on every ending', 'ro | ae 1 rc 3 | ae 2 rc 3 | ae 3 rc 3 | .', [0, 1, 0, 2, 0, 3, 4]],
+    ['the sign only on the last ending', 'ro | ae 1 | ae 2 | ae 3 rc 3 | .', [0, 1, 0, 2, 0, 3, 4]],
+    ['one ending for two passes', 'ro | ae 1 2 rc 3 | ae 3 | .', [0, 1, 0, 1, 0, 2, 3]],
+    ['endings with no start mark', '. | ae 1 rc 2 | ae 2 | .', [0, 1, 0, 2, 3]],
+    ['endings with no end mark', 'ro | ae 1 | ae 2 | .', [0, 1, 2, 3]],
+    ['endings at the end of the score', 'ro | ae 1 rc 2 | ae 2', [0, 1, 0, 2]],
+    ['a closing in an ending, then a second repeat', 'ro | ae 1 | ae 2 rc 2 | ro | ae 1 | ae 2 3 4 rc 4 | .', [0, 1, 0, 2, 3, 4, 3, 5, 3, 5, 3, 5, 6]],
+    // Once a repeat has closed, the bars after it stay in it: a second end goes round the whole stretch again.
+    ['two ends', '. | ro | rc 2 | . | . | rc 2 | . | ro | rc 2 | . | .', [0, 1, 2, 1, 2, 3, 4, 5, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 7, 8, 9, 10]],
+    ['nested repeats', 'ro | ro | rc 2 | . | rc 2 | . | ro | ro | rc 2 | . | rc 2', [0, 1, 2, 1, 2, 3, 4, 0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 7, 8, 9, 10, 6, 7, 8, 7, 8, 9, 10]],
+    // The review's case: endings, then a repeat with no start of its own, stays in the first repeat, whose passes are done.
+    ['endings, then an end with no start', '. | ro | ae 1 rc 2 | ae 2 | . | rc 2', [0, 1, 2, 1, 3, 4, 5]],
+  ];
+  for (const [what, score, order] of cases) assert.deepEqual(playedOrder(marks(score)), order, what);
 });
 
 test('sounds with no pad are left out by name, and jumps that are not followed are said', async () => {

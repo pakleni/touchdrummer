@@ -63,6 +63,47 @@ test('a 2/2 bar keeps its signature though it is as long as 4/4', () => {
   assert.equal(quarterBpm(p.song), 120, '60 halves a minute is 120 quarters');
 });
 
+test('song files written in every earlier version still open the same way', () => {
+  // These are kept as they were written. A change that refused them would make songs vanish from people's libraries,
+  // since a song that can't be read is left out of the list.
+  /** What the file is, the file, how many bars it plays, and each bar's tempo in quarter notes a minute. */
+  const files: [string, unknown, number, number[]][] = [
+    [
+      'version 1',
+      { format: 'touchdrummer-song', version: 1, title: 'Old groove', bpm: 90, sections: [{ name: 'Verse', repeat: 2, bars: [{ hihat: 'xxxxxxxx', snare: '--x---x-', kick: 'x---x---' }] }, { name: 'Fill', bars: [{ snare: 'x-x-xxxx', kick: 'x-------' }] }] },
+      3,
+      [90, 90, 90],
+    ],
+    [
+      'version 2 with several bars in a string and a 3/4 section',
+      { format: 'touchdrummer-song', version: 2, title: 'Waltz', bpm: 120, time: '4/4', sections: [{ name: 'A', bars: [{ hihat: 'xxxxxxxx|xxxxxxxx', kick: 'x---x---|x-x-x---' }] }, { name: 'B', time: '3/4', repeat: 3, bars: [{ ride: 'xxx', kick: 'x--' }] }] },
+      5,
+      [120, 120, 120, 120, 120],
+    ],
+    [
+      'version 2 in 6/8, with tempos on a section and a bar, and a 3/8 bar',
+      {
+        format: 'touchdrummer-song', version: 2, title: 'Six eight', bpm: 142, time: '6/8',
+        sections: [
+          { name: 'Groove', repeat: 2, bars: [{ hihat: 'x-xx-x', snare: '---x--', kick: 'x-----' }, { hihat: 'x-x', snare: '--x', kick: 'x--', time: '3/8' }] },
+          { name: 'Slow', bpm: 60, time: '4/4', bars: [{ ride: 'xxxx', kick: 'x---' }, { ride: 'xxxx', kick: 'x---', bpm: 72 }] },
+          { name: 'Fill', bars: [{ snare: 'xxxxxxxxxxxx', kick: 'x-----x-----' }] },
+        ],
+      },
+      7,
+      [71, 71, 71, 71, 60, 72, 71],
+    ],
+  ];
+  for (const [what, file, bars, quarters] of files) {
+    const p = parseSong(JSON.stringify(file));
+    assert.ok(p.ok, `${what}: ${JSON.stringify(!p.ok && p.errors)}`);
+    if (!p.ok) continue;
+    assert.equal(p.bars, bars, what);
+    // Each bar's tempo in quarter notes a minute: 142 eighths in 6/8 is 71 quarters.
+    assert.deepEqual(playOrder(p.song).map((o) => o.bar.bpm), quarters, what);
+  }
+});
+
 test('a song reads, defaults to 4/4 and plays its sections in order, repeats included', () => {
   const p = parseSong(song({ sections: [{ name: 'A', repeat: 2, bars: [{ kick: 'x---' }, { kick: '--x-' }] }, { name: 'B', bars: [{ kick: 'xxxx' }] }] }));
   assert.ok(p.ok);
