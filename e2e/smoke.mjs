@@ -840,7 +840,25 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     const devE = await newPage({}, noKit);
     await online(devE, lessons(9, 20));
     await devE.goto(url + '#songs');
-    await devE.getByRole('button', { name: 'Easy 6/8' }).click();
+    const easy = {
+      format: 'touchdrummer-song',
+      version: 2,
+      title: 'Easy 6/8',
+      bpm: 120,
+      time: '6/8',
+      sections: [
+        {
+          name: 'Groove',
+          repeat: 2,
+          bars: [
+            { hihat: 'x-xx-x', snare: '---x--', kick: 'x-----' },
+            { hihat: 'x-xx-x', snare: '---x--', kick: 'x--x--' },
+            { hihat: 'x-x', snare: '--x', kick: 'x--', time: '3/8' },
+          ],
+        },
+      ],
+    };
+    await devE.locator('.song-drop input[type=file]').setInputFiles({ name: 'easy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(easy)) });
     await devE.locator('.bar-hit').nth(5).waitFor();
     assert.equal(await devE.locator('.bar-hit').count(), 6, 'two rounds of a three-bar part');
     await devE.locator('.bar-hit').nth(1).click();

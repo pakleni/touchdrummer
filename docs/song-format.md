@@ -1,6 +1,6 @@
 # Song file format
 
-The Songs page plays songs you bring yourself, as a small JSON file. Press **Copy a template** on that page for a song you can edit, or start from the example below.
+The Songs page plays songs you bring yourself, as a small JSON file. Start from the example below, or import a MIDI or Guitar Pro file and export the song it makes.
 
 Only import files you have the right to use. touchdrummer does not provide songs.
 
@@ -114,7 +114,7 @@ In 6/8 and other compound signatures the staff beams the eighths in threes. Odd 
 
 ## From a MIDI file
 
-**Import MIDI** on the Songs page turns a Standard MIDI File (`.mid`) into a song in this format. Export it afterwards to fix anything by hand.
+**Import a song** on the Songs page, or dropping the file onto your song list, turns a Standard MIDI File (`.mid`) into a song in this format. Export it afterwards to fix anything by hand.
 
 - The drums are read from channel 10 as General MIDI notes (kick 35–36, snare 37–40, hi-hat 42, open hi-hat 46, foot 44, toms 41–50, crash 49/52/55/57, ride 51/53/59). If nothing is on channel 10, every channel is read. Sounds with no pad here, such as a cowbell, are left out and listed.
 - The file's time signatures cut it into bars. 2/2 is written as 4/4, and an even number of sixteenths, such as 12/16, as eighths. Odd sixteenths can't be written.
@@ -124,7 +124,7 @@ In 6/8 and other compound signatures the staff beams the eighths in threes. Odd 
 
 ## From a Guitar Pro file
 
-**Import Guitar Pro** reads the drum track of a `.gp` file, the format Guitar Pro 7 and 8 save. Older files (`.gpx`, `.gp5` and before) can't be read: save them as `.gp`, or export them as MIDI.
+**Import a song** also reads the drum track of a `.gp` file, the format Guitar Pro 7 and 8 save. Older files (`.gpx`, `.gp5` and before) can't be read: save them as `.gp`, or export them as MIDI.
 
 - Each drum sound is read by the General MIDI note the file gives it, so it lands on the same pads as a MIDI file's would. Sounds with no pad here, such as a cowbell or a shaker, are left out and named.
 - The notes are put where the score writes them, so nothing has to be guessed from timing or loudness. Ghost notes and accents are kept as marked, and a grace note before a snare or tom hit makes a flam, two a drag.
