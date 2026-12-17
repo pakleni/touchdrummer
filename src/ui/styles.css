@@ -445,6 +445,13 @@ label.button:hover { border-color: var(--accent); }
 .song-pick span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .song-pick:hover strong { color: var(--accent); }
 .song-empty, .song-hint { color: var(--muted); margin: 0.6rem 0 0; }
+.song-drop { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-top: 0.4rem; padding: 1.6rem 1rem; border: 1.5px dashed var(--border); border-radius: 10px; text-align: center; transition: border-color 0.12s, background-color 0.12s; }
+.song-drop p { margin: 0; }
+.song-drop-lead { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; }
+.song-drop-formats { color: var(--muted); font-size: 0.9rem; }
+.dropping .song-drop { border-color: var(--accent); border-style: solid; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.song-library { transition: box-shadow 0.12s, background-color 0.12s; }
+.song-library.dropping:not(:has(.song-drop)) { box-shadow: 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
 .song-score { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--gridline); }
 .song-total { margin: 0 0 0.4rem; font-variant-numeric: tabular-nums; }
 .song-total strong { font-size: 1.3rem; }

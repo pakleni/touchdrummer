@@ -7,7 +7,7 @@ import { toleranceAt } from '../core/progress.ts';
 import { type GpProblem, gpToSong } from '../core/gpsong.ts';
 import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
 import { MAX_BPM, MIN_BPM } from '../core/progress.ts';
-import { EXAMPLES, type Played, playOrder, quarterBpm, type Song, TEMPLATE } from '../core/song.ts';
+import { type Played, playOrder, quarterBpm, type Song } from '../core/song.ts';
 import { useSetlists } from '../setlists.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
@@ -27,7 +27,8 @@ interface Finished {
   order: Played[];
 }
 
-const GUIDE = 'https://github.com/pakleni/touchdrummer/blob/main/docs/song-format.md';
+/** What the import button offers to open: song files, MIDI, and Guitar Pro, old versions included so they hear why they can't be read. */
+const ACCEPT = '.json,application/json,.mid,.midi,audio/midi,audio/x-midi,.gp,.gpx,.gp5,.gp4,.gp3';
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'song';
 
@@ -168,17 +169,6 @@ function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) =
 function Library({ onPicked }: { onPicked: (id: string) => void }) {
   const list = useSongs();
   const [errors, setErrors] = useState<string[]>([]);
-  const [copied, setCopied] = useState(false);
-
-  // If the clipboard is not available, the template is saved as a file instead.
-  const copy = () =>
-    navigator.clipboard
-      .writeText(TEMPLATE)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      })
-      .catch(() => save('song.json', TEMPLATE));
 
   const add = (source: string, name = t('This file'), converted: MidiWarning[] = []) => {
     const r = songs.add(source);
@@ -208,61 +198,66 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
     setErrors([t('{name} cannot be used:', { name: file }), ...gpProblem(r.problem)]);
   };
 
+  /** Any file the page can read, told apart by what it holds rather than by its name. */
+  const open = async (file: File) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const head = new TextDecoder().decode(bytes.subarray(0, 32));
+    if (head.startsWith('MThd') || /\.midi?$/i.test(file.name)) return convert(file.name, bytes);
+    if (head.startsWith('PK') || /^BCF[SZ]/.test(head) || head.includes('FICHIER GUITAR PRO') || /\.gp\w*$/i.test(file.name)) return convertGp(file.name, bytes);
+    add(new TextDecoder().decode(bytes), file.name);
+  };
+
+  /** A file dragged over the list: highlighted while it is over, opened when it is let go. */
+  const [over, setOver] = useState(false);
+  const holdsFile = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  const drop = {
+    onDragOver: (e: DragEvent) => {
+      if (!holdsFile(e)) return;
+      e.preventDefault();
+      setOver(true);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) setOver(false);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!holdsFile(e)) return;
+      e.preventDefault();
+      setOver(false);
+      const file = e.dataTransfer?.files[0];
+      if (file) void open(file);
+    },
+  };
+
+  /** The one way in: song files, MIDI and Guitar Pro all go through the same picker. */
+  const picker = (
+    <label class="button" title={t('Song files, MIDI or Guitar Pro (.gp)')}>
+      {t('Import a song')}
+      <input
+        type="file"
+        accept={ACCEPT}
+        hidden
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (file) void open(file);
+        }}
+      />
+    </label>
+  );
+
   return (
-    <section class="lesson song-library" aria-label={t('Your songs')}>
+    <section class={`lesson song-library${over ? ' dropping' : ''}`} aria-label={t('Your songs')} {...drop}>
       <div class="song-head">
         <h2>{t('Your songs')}</h2>
-        <div class="song-actions">
-          <label class="button">
-            {t('Import a file')}
-            <input
-              type="file"
-              accept=".json,application/json"
-              hidden
-              onChange={async (e) => {
-                const file = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (file) add(await file.text(), file.name);
-              }}
-            />
-          </label>
-          <label class="button">
-            {t('Import MIDI')}
-            <input
-              type="file"
-              accept=".mid,.midi,audio/midi,audio/x-midi"
-              hidden
-              onChange={async (e) => {
-                const file = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (!file) return;
-                convert(file.name, new Uint8Array(await file.arrayBuffer()));
-              }}
-            />
-          </label>
-          <label class="button">
-            {t('Import Guitar Pro')}
-            <input
-              type="file"
-              accept=".gp"
-              hidden
-              onChange={async (e) => {
-                const file = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (!file) return;
-                await convertGp(file.name, new Uint8Array(await file.arrayBuffer()));
-              }}
-            />
-          </label>
-        </div>
+        {list.length > 0 && picker}
       </div>
 
-      <p class="song-hint song-links">
-        <a href={GUIDE} target="_blank" rel="noopener">{t('Format guide')}</a>
-        {' · '}
-        <button type="button" class="link" onClick={() => void copy()}>{copied ? t('Copied') : t('Copy a template')}</button>
-      </p>
-
+      {list.length === 0 && (
+        <div class="song-drop">
+          <p class="song-drop-lead">{rich('Drop a song here, or {button}', { button: picker })}</p>
+          <p class="song-drop-formats">{t('Song files, MIDI or Guitar Pro (.gp)')}</p>
+        </div>
+      )}
 
       {errors.length > 0 && (
         <div class="notice" role="alert">
@@ -275,17 +270,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         </div>
       )}
 
-      {list.length === 0 ? (
-        <p class="song-empty">
-          {t('No songs yet. Import a song file, or try a small example:')}{' '}
-          {EXAMPLES.map((ex, i) => (
-            <button key={i} type="button" class="link" onClick={() => add(ex, t('The example'))}>{(JSON.parse(ex) as { title: string }).title}</button>
-          )).flatMap((b, i) => (i ? [', ', b] : [b]))}
-          .
-        </p>
-      ) : (
-        <SongList list={list} onPicked={onPicked} />
-      )}
+      {list.length > 0 && <SongList list={list} onPicked={onPicked} />}
       <p class="song-hint">
         {t('Songs are kept apart from your lesson progress: playing one never changes what you have mastered. They stay on this device unless you sign in, then they follow your account.')}
       </p>

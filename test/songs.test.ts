@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BAR, parseTime } from '../src/core/music.ts';
 import { spellBar } from '../src/core/notation.ts';
-import { EXAMPLES, MAX_BARS_PLAYED, MAX_BARS_WRITTEN, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, TEMPLATE, tempoRange } from '../src/core/song.ts';
+import { MAX_BARS_PLAYED, MAX_BARS_WRITTEN, parseSong, playOrder, quarterBpm, SONG_FORMAT, SONG_VERSION, tempoRange } from '../src/core/song.ts';
 import { gradeBar } from '../src/core/scoring.ts';
 import { unplayable } from '../src/core/elements.ts';
 import { fitSetlists, fitSongs, isBlank, MAX_SETLIST_SONGS, MAX_SETLISTS, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, payloadOf } from '../src/core/sync.ts';
@@ -149,9 +149,6 @@ test('version 1 files still open, but a tempo of their own needs version 2', () 
   assert.ok(errorsOf(song({ version: 3 })).some((e) => e.startsWith('version')));
 });
 
-test('the built-in examples and the template are valid', () => {
-  for (const text of [...EXAMPLES, TEMPLATE]) assert.ok(parseSong(text).ok);
-});
 
 test('every example in the format guide is a song the app opens', async () => {
   const { readFileSync } = await import('node:fs');
