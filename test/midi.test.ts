@@ -155,6 +155,14 @@ test('markers name the sections, and sounds with no pad are left out with a warn
   assert.deepEqual(r.warnings, [{ code: 'dropped', count: 2, notes: [56] }]);
 });
 
+test('a section that starts before the drums come in starts with them', () => {
+  const r = convert(smf([[meta(0, 0x06, 'Intro'), meta(1920 * 3, 0x06, 'Verse')], [...[2, 3, 4].flatMap(rock)]]));
+  const p = parseSong(r.text);
+  assert.ok(p.ok);
+  if (!p.ok) return;
+  assert.deepEqual(p.song.sections.map((s) => [s.name, s.repeat]), [['Intro', 1], ['Verse', 2]]);
+});
+
 test('drums on another channel are read when there is nothing on channel 10', () => {
   const r = convert(smf([rock(0).map((e) => ({ ...e, bytes: [0x90, e.bytes[1]!, e.bytes[2]!] }))]));
   assert.deepEqual(r.warnings, [{ code: 'channels' }]);
