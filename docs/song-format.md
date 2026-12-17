@@ -122,6 +122,15 @@ In 6/8 and other compound signatures the staff beams the eighths in threes. Odd 
 - The tempo map is kept: a bar whose tempo differs from the song's gets its own `bpm`.
 - Markers in the file name the sections. Without them, a run of one bar played again and again becomes one section with a `repeat`. Bars of silence before the drums come in are left out.
 
+## From a Guitar Pro file
+
+**Import Guitar Pro** reads the drum track of a `.gp` file, the format Guitar Pro 7 and 8 save. Older files (`.gpx`, `.gp5` and before) can't be read: save them as `.gp`, or export them as MIDI.
+
+- Each drum sound is read by the General MIDI note the file gives it, so it lands on the same pads as a MIDI file's would. Sounds with no pad here, such as a cowbell or a shaker, are left out and named.
+- The notes are put where the score writes them, so nothing has to be guessed from timing or loudness. Ghost notes and accents are kept as marked, and a grace note before a snare or tom hit makes a flam, two a drag.
+- The song's title, its sections and its tempo changes come from the score. Repeats, alternate endings and bars written as a simile mark (%) are played out, and a pickup becomes a short first bar. Jumps such as D.S. al Coda are not followed: the bars play in the order they are written.
+- Strokes finer than a sixteenth note in 4/4, such as 32nd notes or sixteenth triplets, move to the nearest step the page can write.
+
 ## Setlists
 
 A setlist plays songs back to back. Each song starts with a count-in bar at its own tempo. The tempo setting scales every song in the list. Click a song to start from it. At the end you see how each song went. Setlists are saved with your songs and follow your account when you are signed in.

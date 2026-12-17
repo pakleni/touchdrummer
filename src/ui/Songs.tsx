@@ -4,6 +4,7 @@ import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts
 import type { BarStatus } from '../core/flow.ts';
 import { INSTRUMENT_NAMES, PPQ } from '../core/music.ts';
 import { toleranceAt } from '../core/progress.ts';
+import { type GpProblem, gpToSong } from '../core/gpsong.ts';
 import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
 import { MAX_BPM, MIN_BPM } from '../core/progress.ts';
 import { EXAMPLES, type Played, playOrder, quarterBpm, type Song, TEMPLATE } from '../core/song.ts';
@@ -30,12 +31,17 @@ const GUIDE = 'https://github.com/pakleni/touchdrummer/blob/main/docs/song-forma
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'song';
 
-function download(song: Listed) {
-  const url = URL.createObjectURL(new Blob([song.text], { type: 'application/json' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `${slug(song.song.title)}.json` });
+function save(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();
   URL.revokeObjectURL(url);
 }
+
+const download = (song: Listed) => save(`${slug(song.song.title)}.json`, song.text);
+
+/** Names a section that the file doesn't, by the bars it takes. */
+const sectionName = (a: number, b: number) => (a === b ? t('Bar {n}', { n: a }) : t('Bars {a}–{b}', { a, b }));
 
 /** What a MIDI file that can't be turned into a song is told. */
 function midiProblem(p: MidiProblem): string[] {
@@ -46,9 +52,17 @@ function midiProblem(p: MidiProblem): string[] {
   return p.errors;
 }
 
+/** What a .gp file that can't be turned into a song is told. */
+function gpProblem(p: GpProblem): string[] {
+  if (p.code === 'not-gp') return [t('This is not a Guitar Pro file.')];
+  if (p.code === 'old-gp') return [t('This is an older Guitar Pro file (.gpx, .gp5 or before), which cannot be read. Save it as .gp, or export it as MIDI, and import that.')];
+  if (p.code === 'no-drums') return [t('There is no drum track in this score.')];
+  return midiProblem(p);
+}
+
 /** A song's name from its file's: "a-history-of-bad-men.mid" becomes "A history of bad men". */
 function titleOf(file: string): string {
-  let name = file.replace(/\.midi?$/i, '').replace(/_+/g, ' ');
+  let name = file.replace(/\.(midi?|gp)$/i, '').replace(/_+/g, ' ');
   if (!name.includes(' ')) name = name.replace(/-+/g, ' ');
   name = name.replace(/\s+/g, ' ').trim();
   return name.charAt(0).toUpperCase() + name.slice(1);
@@ -73,10 +87,12 @@ function barList(bars: number[]): string {
   return rest ? t('{list} and {n} more', { list: text, n: rest }) : text;
 }
 
-/** What to check in a song made from a MIDI file. */
+/** What to check in a song made from a MIDI or Guitar Pro file. */
 function midiWarning(w: MidiWarning): string {
+  if (w.code === 'dropped' && w.names) return t('Sounds with no pad here were left out: {names}.', { names: w.names.join(', ') });
   if (w.code === 'dropped') return t('Notes on sounds with no pad here were left out (MIDI notes {notes}).', { notes: w.notes.join(', ') });
   if (w.code === 'rough') return t('Some strokes fell between the steps that can be written and were moved to the nearest one.');
+  if (w.code === 'jumps') return t('Jumps such as D.S. al Coda were not followed, so the bars play in the order they are written.');
   if (w.code === 'tempo') return t('Tempos outside {min} to {max} BPM were brought inside that range.', { min: MIN_BPM, max: MAX_BPM });
   return t('Nothing was on the drum channel (10), so every channel was read as drums.');
 }
@@ -152,11 +168,9 @@ function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) =
 function Library({ onPicked }: { onPicked: (id: string) => void }) {
   const list = useSongs();
   const [errors, setErrors] = useState<string[]>([]);
-  const [pasting, setPasting] = useState(false);
-  const [text, setText] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // If the clipboard is not available, the template goes into the paste box instead.
+  // If the clipboard is not available, the template is saved as a file instead.
   const copy = () =>
     navigator.clipboard
       .writeText(TEMPLATE)
@@ -164,10 +178,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       })
-      .catch(() => {
-        setPasting(true);
-        setText(TEMPLATE);
-      });
+      .catch(() => save('song.json', TEMPLATE));
 
   const add = (source: string, name = t('This file'), converted: MidiWarning[] = []) => {
     const r = songs.add(source);
@@ -179,17 +190,22 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         ...(hard.length ? [t('Some bars need more than two hands or a double pedal: {list}. The strokes no one could reach there do not count as misses.', { list: barList(hard) })] : []),
       ]);
       setErrors([]);
-      setText('');
-      setPasting(false);
       onPicked(r.id);
     } else setErrors([t('{name} cannot be used:', { name }), ...r.errors]);
   };
 
   /** Turns a MIDI file into a song and adds it. */
   const convert = (file: string, bytes: Uint8Array) => {
-    const r = midiToSong(bytes, titleOf(file), (a, b) => (a === b ? t('Bar {n}', { n: a }) : t('Bars {a}–{b}', { a, b })));
+    const r = midiToSong(bytes, titleOf(file), sectionName);
     if (r.ok) return add(r.text, file, r.warnings);
     setErrors([t('{name} cannot be used:', { name: file }), ...midiProblem(r.problem)]);
+  };
+
+  /** Turns a Guitar Pro file's drums into a song and adds it. */
+  const convertGp = async (file: string, bytes: Uint8Array) => {
+    const r = await gpToSong(bytes, titleOf(file), sectionName);
+    if (r.ok) return add(r.text, file, r.warnings);
+    setErrors([t('{name} cannot be used:', { name: file }), ...gpProblem(r.problem)]);
   };
 
   return (
@@ -224,7 +240,20 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
               }}
             />
           </label>
-          <button type="button" onClick={() => setPasting(!pasting)}>{pasting ? t('Cancel') : t('Paste JSON')}</button>
+          <label class="button">
+            {t('Import Guitar Pro')}
+            <input
+              type="file"
+              accept=".gp"
+              hidden
+              onChange={async (e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (!file) return;
+                await convertGp(file.name, new Uint8Array(await file.arrayBuffer()));
+              }}
+            />
+          </label>
         </div>
       </div>
 
@@ -234,12 +263,6 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         <button type="button" class="link" onClick={() => void copy()}>{copied ? t('Copied') : t('Copy a template')}</button>
       </p>
 
-      {pasting && (
-        <div class="song-paste">
-          <textarea rows={10} spellcheck={false} placeholder='{ "format": "touchdrummer-song", "version": 1, … }' value={text} onInput={(e) => setText(e.currentTarget.value)} />
-          <button type="button" class="primary" disabled={!text.trim()} onClick={() => add(text, t('This text'))}>{t('Add song')}</button>
-        </div>
-      )}
 
       {errors.length > 0 && (
         <div class="notice" role="alert">

@@ -9,10 +9,12 @@ import { parseSong, SONG_FORMAT, SONG_VERSION, stepCounts } from './song.ts';
  * Markers in the file name the sections; without them, runs of the same bar become one bar played several times.
  */
 
-interface MidiNote {
+export interface MidiNote {
   tick: number;
   note: number;
   velocity: number;
+  /** A grace note the file writes as one, in a file that marks them. */
+  grace?: boolean;
   channel: number;
 }
 
@@ -36,14 +38,16 @@ export type MidiProblem =
   | { code: 'song'; errors: string[] };
 
 export type MidiWarning =
-  /** Notes on sounds the kit has no pad for, such as a cowbell. */
-  | { code: 'dropped'; count: number; notes: number[] }
+  /** Notes on sounds the kit has no pad for, such as a cowbell, and the sounds' names when the file gives them. */
+  | { code: 'dropped'; count: number; notes: number[]; names?: string[] }
   /** Strokes that sat between the steps the app can write, moved to the nearest. */
   | { code: 'rough'; bars: number }
   /** A tempo outside what the app plays, brought inside. */
   | { code: 'tempo' }
   /** No notes on channel 10, so every channel was read as drums. */
-  | { code: 'channels' };
+  | { code: 'channels' }
+  /** Jumps such as D.S. al Coda, which were not followed: the bars are played as written. */
+  | { code: 'jumps' };
 
 export type Converted = { ok: true; text: string; title: string; bars: number; warnings: MidiWarning[] } | { ok: false; problem: MidiProblem };
 
@@ -154,6 +158,10 @@ function appTime(num: number, den: number): TimeSig | null {
   return parseTime(`${num}/${den}`);
 }
 
+/** The velocities of a ghost note and an accent in a file that marks them. */
+export const GHOST = 30;
+export const ACCENT = 127;
+
 /** Hand drums that can carry a flam or a drag; anywhere else two strokes together are just one. */
 const GRACE_PADS: Instrument[] = ['snare', 'tom1', 'tom2', 'floor'];
 
@@ -191,7 +199,15 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   } catch (e) {
     return { ok: false, problem: e as MidiProblem };
   }
-  const warnings: MidiWarning[] = [];
+  return drumsToSong(file, name, section);
+}
+
+/**
+ * The song in a file's drum notes, read as General MIDI: what midiToSong does once the file is read, and what other
+ * formats do once they have put their drums on channel 10. `warnings` are the reader's own, kept ahead of these. With
+ * `marked`, the file writes its ghost notes and accents down, as GHOST and ACCENT velocities, so they aren't guessed.
+ */
+export function drumsToSong(file: MidiFile, name: string, section: (from: number, to: number) => string, { warnings = [], marked = false }: { warnings?: MidiWarning[]; marked?: boolean } = {}): Converted {
   const map = defaultNoteMap();
   let notes = file.notes.filter((n) => n.channel === 9);
   // With no drum channel, only a file that has a single channel is read as drums: a drum part exported on the wrong one.
@@ -239,6 +255,7 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   const usual: Partial<Record<Instrument, number>> = {};
   for (const inst of new Set(hits.map((h) => h.inst))) usual[inst] = median(hits.filter((h) => h.inst === inst).map((h) => h.velocity));
   const strength = (inst: Instrument, v: number) => {
+    if (marked) return v <= GHOST ? 'g' : v >= ACCENT ? 'X' : 'x';
     const u = usual[inst]!;
     if (v <= 70 && v < u * 0.6) return 'g';
     if (v >= 100 && v >= u * 1.2) return 'X';
@@ -270,22 +287,27 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
       n = counts.at(-1)!;
       rough++;
     }
-    const cells: Partial<Record<Instrument, { v: number; tick: number }[][]>> = {};
+    const cells: Partial<Record<Instrument, { v: number; tick: number; grace?: boolean }[][]>> = {};
     for (const x of inBar) {
-      const step = Math.min(n - 1, Math.max(0, Math.round(((x.tick - start) * n) / len)));
-      ((cells[x.inst] ??= Array.from({ length: n }, () => []))[step]!).push({ v: x.velocity, tick: x.tick });
+      // A stroke exactly halfway between two steps, such as the second of two 32nds, stays with the one before it.
+      const step = Math.min(n - 1, Math.max(0, Math.ceil(((x.tick - start) * n) / len - 0.5)));
+      ((cells[x.inst] ??= Array.from({ length: n }, () => []))[step]!).push({ v: x.velocity, tick: x.tick, grace: x.grace });
     }
     // An open hi-hat and a closed one on the same step is an open one.
     if (cells.openhat && cells.hihat) cells.openhat.forEach((c, i) => c.length && (cells.hihat![i] = []));
     const lanes: BarOut['lanes'] = {};
-    for (const [inst, steps] of Object.entries(cells) as [Instrument, { v: number; tick: number }[][]][]) {
+    for (const [inst, steps] of Object.entries(cells) as [Instrument, { v: number; tick: number; grace?: boolean }[][]][]) {
       const chars = steps.map((c) => {
         if (!c.length) return '-';
         // Strokes a hair apart are a flam or a drag; notes on the very same tick (one sound written twice, or two toms
         // that are the same pad here) are one stroke.
-        const apart = new Set(c.map((x) => x.tick)).size;
+        // A file that marks its grace notes says where the flams are: other strokes sharing a step, such as a roll
+        // too fast to write, are one stroke.
+        const graces = c.filter((x) => x.grace).length;
+        const apart = marked ? (graces && c.length > graces ? graces + 1 : 1) : new Set(c.map((x) => x.tick)).size;
         if (apart > 1 && GRACE_PADS.includes(inst)) return apart > 2 ? 'd' : 'f';
-        return strength(inst, Math.max(...c.map((x) => x.v)));
+        const struck = c.filter((x) => !x.grace);
+        return strength(inst, Math.max(...(struck.length ? struck : c).map((x) => x.v)));
       });
       if (chars.some((c) => c !== '-')) lanes[inst] = coarsest(chars, counts);
     }
@@ -306,7 +328,9 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
   const unwritable = bars.slice(lead).find((b) => !b.time);
   if (unwritable && !unwritable.time) return { ok: false, problem: { code: 'time', sig: unwritable.sig } };
   const kept = bars.slice(lead) as BarOut[];
-  const song = kept[0]!;
+  // The song's signature is its first bar's, unless that bar is a pickup, shorter than the one after it; its tempo is where it starts.
+  const [first, next] = [kept[0]!, kept[1]];
+  const song = { time: next && first.time.len < next.time.len ? next.time : first.time, quarters: first.quarters };
   const round = (n: number) => Math.round(n * 10) / 10;
   const songBpm = round((song.quarters * PPQ) / song.time.beat);
 
@@ -320,7 +344,7 @@ export function midiToSong(bytes: Uint8Array, name: string, section: (from: numb
 
   const sections = splitSections(written, file, spans.slice(lead), firstBar, section);
   // The title is the file's name: a track's name is nearly always an instrument's ("Drumset", "Batterie", "Vocals").
-  const title = name.slice(0, 80).trim() || 'MIDI song';
+  const title = name.slice(0, 80).trim() || 'Song';
   const text = songText({ format: SONG_FORMAT, version: SONG_VERSION, title, bpm: songBpm, time: song.time.text }, sections);
   const parsed = parseSong(text);
   if (!parsed.ok) return { ok: false, problem: { code: 'song', errors: parsed.errors } };
@@ -352,7 +376,10 @@ function splitSections(bars: SectionOut['bars'], file: MidiFile, spans: { start:
     const i = spans.findIndex((s) => s.start >= tick);
     return i < 0 ? bars.length : i;
   };
-  const marks = file.markers.filter((m) => m.text && m.tick >= firstBar).map((m) => ({ bar: barAt(m.tick), text: m.text.slice(0, 40) }));
+  // A section that starts in the silence before the drums starts with them: an intro whose first bars are other instruments'.
+  const named = file.markers.filter((m) => m.text);
+  const before = named.filter((m) => m.tick < firstBar).at(-1);
+  const marks = [...(before ? [{ ...before, tick: firstBar }] : []), ...named.filter((m) => m.tick >= firstBar)].map((m) => ({ bar: barAt(m.tick), text: m.text.slice(0, 40) }));
   const cuts = marks.filter((m, i) => m.bar < bars.length && marks.findIndex((o) => o.bar === m.bar) === i);
   if (cuts.length) {
     if (cuts[0]!.bar > 0) cuts.unshift({ bar: 0, text: name(1, cuts[0]!.bar) });
