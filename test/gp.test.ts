@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { gpToSong, playedOrder, type RepeatMarks } from '../src/core/gpsong.ts';
 import { parseSong, playOrder, quarterBpm } from '../src/core/song.ts';
@@ -118,6 +119,30 @@ async function convert(bytes: Uint8Array) {
   if (!parsed.ok) throw new Error();
   return { ...r, song: parsed.song };
 }
+
+test('a drum part written and saved in Guitar Pro 8 reads as it was written', async () => {
+  // Written for these tests in Guitar Pro 8: a pickup; a groove with a ghost note and an accent; a flam and a drag; every
+  // pad; a repeat with two endings; and a bar at a new tempo with 32nds and a cowbell, which has no pad.
+  const r = await gpToSong(new Uint8Array(readFileSync(new URL('./fixtures/guitar-pro-8-drums.gp', import.meta.url))), 'file', name);
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problem));
+  if (!r.ok) return;
+  assert.deepEqual(r.warnings, [{ code: 'dropped', count: 1, notes: [56], names: ['Cowbell Medium'] }]);
+  const groove = { hihat: 'xxxxxxxx', kick: 'xx', snare: '-x-x' };
+  const fill = { hihat: 'xxxxxx--', kick: 'xx' };
+  assert.deepEqual(JSON.parse(r.text).sections.flatMap((s: { bars: unknown[] }) => s.bars), [
+    { snare: 'xx', time: '1/4' },
+    groove,
+    { ...groove, snare: '----x--g----X---' },
+    { ...groove, snare: '-f-d' },
+    { crash: 'x', kick: 'x', ride: '-xx-----', openhat: '---x----', pedal: '-x', tom1: '-----x--', tom2: '---x', floor: '-------x' },
+    // Bar 5, then the first ending, bar 5 again and the second ending: the repeat is played out.
+    groove,
+    { ...fill, snare: '--x---xx' },
+    groove,
+    { ...fill, snare: '----x-------xxxx' },
+    { ...fill, snare: '--------x---------------xxxxxxxx', bpm: 140 },
+  ]);
+});
 
 test('zip and XML: a deflated file comes out whole, with CDATA, entities and attributes', async () => {
   const bytes = zip({ 'a.txt': 'first', 'Content/score.gpif': '<r a="1 &amp; 2"><b><![CDATA[x < y]]></b><!-- note --><c/>&lt;ok&gt;</r>' });
