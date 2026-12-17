@@ -36,7 +36,7 @@ Only import files you have the right to use. touchdrummer does not provide songs
 | `format` | Always `"touchdrummer-song"`. |
 | `version` | `2`. Files written as `1` still open, but only version 2 can give a section or a bar its own tempo. |
 | `title` | The name shown in your list, up to 80 characters. |
-| `bpm` | Tempo from 30 to 240. Sections and bars can have their own. See [Tempo](#tempo-and-time-signatures). |
+| `bpm` | Tempo, counted in the note on the bottom of the signature. Sections and bars can have their own. See [Tempo](#tempo-and-time-signatures). |
 | `time` | Time signature. Optional, `"4/4"` if left out. |
 | `sections` | The parts of the song, in playing order (up to 32). |
 
@@ -68,7 +68,9 @@ How many steps a string has decides what each step is worth. In 4/4:
 | 4 | a quarter note |
 | 8 | an eighth note |
 | 16 | a sixteenth note |
+| 32 | a 32nd note |
 | 12 | an eighth-note triplet |
+| 24 | a sixteenth-note triplet |
 
 The steps have to divide the bar evenly. Different pads in the same bar can have different numbers of steps, so a kick can be written in 4 steps over hi-hats in 16: `"kick": "x-x-"`, `"hihat": "xxxxxxxxxxxxxxxx"`.
 
@@ -86,13 +88,24 @@ Put `|` between bars to write more than one bar at once. Every pad in that bar o
 
 ## Tempo and time signatures
 
-`time` can be `4/4`, `3/4`, `6/8`, `12/8`, `5/8`, `7/8` and so on: a top number from 1 to 16 over a 4 or an 8. A section can have its own `time`, and so can a single bar, for the odd bar:
+`time` can be `4/4`, `3/4`, `6/8`, `12/8`, `7/8`, `2/2`, `3/2`, `7/16` and so on: a top number from 1 to 32 over a 1, 2, 4, 8, 16 or 32. A bar can be at most 32 quarter notes long, so `32/4` and `16/2` fit but `17/2` and `9/1` do not. A section can have its own `time`, and so can a single bar, for the odd bar:
 
 ```json
 { "hihat": "x-x", "kick": "x--", "time": "3/8" }
 ```
 
-`bpm` counts the note on the bottom of the song's signature: quarter notes in 4/4 and 3/4, **eighth notes** in 6/8. Chart tempo marks such as "♪ = 142" go in as `142`.
+`bpm` counts the note on the bottom of the song's signature: quarter notes in 4/4 and 3/4, **eighth notes** in 6/8, **half notes** in 2/2, **sixteenths** in 7/16 and **32nds** in 7/32. Chart tempo marks such as "♪ = 142" go in as `142`.
+
+A tempo can be from 30 to 240 of that note, or from 30 to 240 quarter notes a minute, whichever reaches further:
+
+| Signature | `bpm` from | to |
+| --- | --- | --- |
+| x/4 | 30 | 240 |
+| x/8 | 30 | 480 |
+| x/16 | 30 | 960 |
+| x/2 | 15 | 240 |
+| x/1 | 7.5 | 240 |
+| x/32 | 30 | 1,920 |
 
 A section or a single bar can set its own `bpm` for a part at another tempo, counted in its own signature. It holds for that section or bar only; the next section goes back to the song's `bpm` unless it sets one too:
 
@@ -109,16 +122,19 @@ A step is an equal share of the bar, so in 6/8:
 | 6 | an eighth note |
 | 12 | a sixteenth note |
 | 18 | a sixteenth triplet |
+| 24 | a 32nd note |
 
-In 6/8 and other compound signatures the staff beams the eighths in threes. Odd signatures such as 5/8 and 7/8 group them as twos with a three at the end.
+In 6/8 and other compound signatures the staff beams the eighths in threes. Odd signatures such as 5/8 and 7/8 group them as twos with a three at the end. Sixteenths over 16 and 32nds over 32 group the same way, so 7/16 is 2+2+3 and 12/16 is four groups of three. Signatures over 2 or 1 are beamed a quarter note at a time.
+
+The click follows the signature: every beat over 4 or 8, every half note over 2 or 1, and the start of each group over 16 or 32, so 7/16 clicks three times a bar.
 
 ## From a MIDI file
 
 **Import a song** on the Songs page, or dropping the file onto your song list, turns a Standard MIDI File (`.mid`) into a song in this format. Export it afterwards to fix anything by hand.
 
 - The drums are read from channel 10 as General MIDI notes (kick 35–36, snare 37–40, hi-hat 42, open hi-hat 46, foot 44, toms 41–50, crash 49/52/55/57, ride 51/53/59). If nothing is on channel 10, every channel is read. Sounds with no pad here, such as a cowbell, are left out and listed.
-- The file's time signatures cut it into bars. 2/2 is written as 4/4, and an even number of sixteenths, such as 12/16, as eighths. Odd sixteenths can't be written.
-- Each bar goes on the coarsest grid that holds its strokes, so a slightly loose performance still lands on its eighths or sixteenths. Two strokes on one step of the snare or a tom make a flam, three make a drag. A stroke much softer than that pad usually is becomes a ghost note, and one much harder an accent.
+- The file's time signatures cut it into bars, and each bar keeps its signature as the file writes it, 2/2 and 7/16 included. Signatures over 32 can't be written.
+- Each bar goes on the coarsest grid that holds its strokes, so a slightly loose performance still lands on its eighths or sixteenths, and written 32nds and sixteenth triplets stay as they are. A bar that fits no grid at all is put on sixteenths. Two strokes on one step of the snare or a tom make a flam, three make a drag. A stroke much softer than that pad usually is becomes a ghost note, and one much harder an accent.
 - The tempo map is kept: a bar whose tempo differs from the song's gets its own `bpm`.
 - Markers in the file name the sections. Without them, a run of one bar played again and again becomes one section with a `repeat`. Bars of silence before the drums come in are left out.
 
@@ -129,7 +145,7 @@ In 6/8 and other compound signatures the staff beams the eighths in threes. Odd 
 - Each drum sound is read by the General MIDI note the file gives it, so it lands on the same pads as a MIDI file's would. Sounds with no pad here, such as a cowbell or a shaker, are left out and named.
 - The notes are put where the score writes them, so nothing has to be guessed from timing or loudness. Ghost notes and accents are kept as marked, and a grace note before a snare or tom hit makes a flam, two a drag.
 - The song's title, its sections and its tempo changes come from the score. Repeats, alternate endings and bars written as a simile mark (%) are played out, and a pickup becomes a short first bar. Jumps such as D.S. al Coda are not followed: the bars play in the order they are written.
-- Strokes finer than a sixteenth note in 4/4, such as 32nd notes or sixteenth triplets, move to the nearest step the page can write.
+- Strokes finer than a 32nd note, such as 64th notes or 32nd-note triplets, move to the nearest sixteenth.
 
 ## Setlists
 

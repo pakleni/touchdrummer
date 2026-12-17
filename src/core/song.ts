@@ -1,6 +1,6 @@
 import { impossible, unplayable } from './elements.ts';
 import { parsePhrase } from './library.ts';
-import { BAR, type Bar, INSTRUMENTS, type Instrument, type Note, parseTime, PPQ, type TimeSig } from './music.ts';
+import { type Bar, INSTRUMENTS, type Instrument, type Note, parseTime, PPQ, type TimeSig } from './music.ts';
 import { spellBar } from './notation.ts';
 import { MAX_BPM, MIN_BPM } from './progress.ts';
 
@@ -51,6 +51,17 @@ export interface Song {
 /** Quarter notes per minute, which is what the clock runs on. */
 export const quarterBpm = (song: Song): number => (song.bpm * song.time.beat) / PPQ;
 
+/**
+ * The tempos a signature can be written at, counted in its own beat: 30 to 240, or 30 to 240 quarter notes a minute,
+ * whichever reaches further. So 6/8 runs from 30 to 480 eighths, 7/16 up to 960 sixteenths, and 2/2 down to 15 halves.
+ */
+export function bpmLimits(sig: TimeSig): [number, number] {
+  const perQuarter = PPQ / sig.beat;
+  return [MIN_BPM * Math.min(1, perQuarter), MAX_BPM * Math.max(1, perQuarter)];
+}
+
+const TIME_RULE = 'must be a signature such as "4/4", "7/8", "2/2" or "7/16": up to 32 beats over 1, 2, 4, 8, 16 or 32, in a bar no longer than 32 quarter notes';
+
 /** The slowest and fastest tempo in the song, counted in the song's own beat as its "bpm" is. */
 export function tempoRange(song: Song): [number, number] {
   const all = song.sections.flatMap((s) => s.bars.map((b) => ((b.bpm ?? quarterBpm(song)) * PPQ) / song.time.beat));
@@ -86,7 +97,7 @@ export function stepCounts(sig: TimeSig): number[] {
       if (sig.len % n) continue;
       const notes: Note[] = Array.from({ length: n }, (_, i) => ({ tick: (i * sig.len) / n, inst: 'snare', dyn: 'normal', els: [] }));
       try {
-        spellBar(notes, 0, sig.groups);
+        spellBar(notes, 0, sig.groups, true);
         counts.push(n);
       } catch {
         // Not a division the staff can write.
@@ -105,7 +116,7 @@ function stepProblem(n: number, sig: TimeSig): string | null {
   if (n === 0) return 'has an empty bar (write "-" for a rest)';
   if (counts.includes(n)) return null;
   const use = `Use ${listOf(counts)} steps in ${sig.text}.`;
-  if (n > counts.at(-1)!) return `has ${n} steps, which is finer than the app can write (32nd notes and smaller are not supported). ${use}`;
+  if (n > counts.at(-1)!) return `has ${n} steps, which is finer than the app can write (64th notes and 32nd-note triplets are not supported). ${use}`;
   return `has ${n} steps, which does not fit a bar of ${sig.text}. ${use}`;
 }
 
@@ -133,20 +144,22 @@ export function parseSong(text: string): Parsed {
   const tempos = raw.version !== 1;
   const title = typeof raw.title === 'string' ? raw.title.trim() : '';
   if (!title || title.length > 80) fail('title', 'needs a name of up to 80 characters');
-  const bpm = raw.bpm;
-  if (typeof bpm !== 'number' || !Number.isFinite(bpm) || bpm < MIN_BPM || bpm > MAX_BPM) fail('bpm', `must be a number from ${MIN_BPM} to ${MAX_BPM}`);
-
   const time = raw.time === undefined ? parseTime('4/4') : parseTime(raw.time);
-  if (!time) fail('time', 'must be a signature such as "4/4", "3/4" or "6/8"');
-  const okBpm = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= MIN_BPM && v <= MAX_BPM;
+  if (!time) fail('time', TIME_RULE);
+  const okBpm = (v: unknown, sig: TimeSig): v is number => typeof v === 'number' && Number.isFinite(v) && v >= bpmLimits(sig)[0] && v <= bpmLimits(sig)[1];
+  const bpmRule = (sig: TimeSig) => `must be a number from ${bpmLimits(sig).join(' to ')} in ${sig.text}`;
+  const bpm = raw.bpm;
+  // A tempo is checked against the signature it counts, or against 4/4 when the signature itself is wrong.
+  if (!okBpm(bpm, time ?? parseTime('4/4')!)) fail('bpm', bpmRule(time ?? parseTime('4/4')!));
   /** A tempo given on a section or a bar, in quarter notes a minute: undefined when none is given, null when it is wrong. */
   const tempoOf = (v: unknown, sig: TimeSig | null, where: string): number | null | undefined => {
     if (v === undefined) return undefined;
     if (!tempos) return fail(where, 'a tempo of its own needs "version": 2'), null;
-    if (!okBpm(v)) return fail(where, `must be a number from ${MIN_BPM} to ${MAX_BPM}`), null;
-    return sig ? (v * sig.beat) / PPQ : null;
+    if (!sig) return null;
+    if (!okBpm(v, sig)) return fail(where, bpmRule(sig)), null;
+    return (v * sig.beat) / PPQ;
   };
-  const songQuarters = okBpm(bpm) && time ? (bpm * time.beat) / PPQ : 0;
+  const songQuarters = time && okBpm(bpm, time) ? (bpm * time.beat) / PPQ : 0;
 
   const sections: SongSection[] = [];
   let written = 0;
@@ -159,7 +172,7 @@ export function parseSong(text: string): Parsed {
       if (!isObject(s)) return fail(at, 'must be an object');
       const name = typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 40) : `Section ${si + 1}`;
       const sectionTime = s.time === undefined ? time : parseTime(s.time);
-      if (!sectionTime) return fail(`${at}.time`, 'must be a signature such as "4/4", "3/4" or "6/8"');
+      if (!sectionTime) return fail(`${at}.time`, TIME_RULE);
       const repeat = s.repeat ?? 1;
       if (!Number.isInteger(repeat) || (repeat as number) < 1 || (repeat as number) > MAX_REPEAT) fail(`${at}.repeat`, `must be a whole number from 1 to ${MAX_REPEAT}`);
       if (!Array.isArray(s.bars) || !s.bars.length) return fail(`${at}.bars`, 'needs at least one bar');
@@ -175,7 +188,7 @@ export function parseSong(text: string): Parsed {
           if (key === 'bpm') barBpm = value;
           else if (key === 'time') {
             const given = parseTime(value);
-            if (!given) return fail(where, '"time" must be a signature such as "4/4", "3/4" or "6/8"');
+            if (!given) return fail(where, `"time" ${TIME_RULE}`);
             barTime = given;
           } else if (!(INSTRUMENTS as readonly string[]).includes(key)) {
             return fail(where, `"${key}" is not a pad (use ${INSTRUMENTS.join(', ')})`);
@@ -192,7 +205,7 @@ export function parseSong(text: string): Parsed {
         }
         let made: Bar[];
         try {
-          made = parsePhrase({ id: `song-${si}-${bi}`, lanes, len: barTime?.len, time: barTime && barTime.len !== BAR ? barTime.text : undefined });
+          made = parsePhrase({ id: `song-${si}-${bi}`, lanes, len: barTime?.len, time: barTime && barTime.text !== '4/4' ? barTime.text : undefined });
         } catch (e) {
           return fail(where, (e as Error).message.replace(/^song-\d+-\d+: /, ''));
         }

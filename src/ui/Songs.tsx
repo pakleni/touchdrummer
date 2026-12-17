@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts';
 import type { BarStatus } from '../core/flow.ts';
-import { INSTRUMENT_NAMES, PPQ } from '../core/music.ts';
+import { clicksOf, INSTRUMENT_NAMES } from '../core/music.ts';
 import { toleranceAt } from '../core/progress.ts';
 import { type GpProblem, gpToSong } from '../core/gpsong.ts';
 import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
-import { MAX_BPM, MIN_BPM } from '../core/progress.ts';
 import { type Played, playOrder, quarterBpm, type Song } from '../core/song.ts';
 import { useSetlists } from '../setlists.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
@@ -88,13 +87,23 @@ function barList(bars: number[]): string {
   return rest ? t('{list} and {n} more', { list: text, n: rest }) : text;
 }
 
+/** What the tempo counts: the note on the bottom of the song's signature. */
+function countedIn(den: number): string {
+  if (den === 1) return t('Counted in whole notes, as the song is written');
+  if (den === 2) return t('Counted in half notes, as the song is written');
+  if (den === 8) return t('Counted in eighth notes, as the song is written');
+  if (den === 16) return t('Counted in sixteenth notes, as the song is written');
+  if (den === 32) return t('Counted in 32nd notes, as the song is written');
+  return t('Counted in quarter notes, as the song is written');
+}
+
 /** What to check in a song made from a MIDI or Guitar Pro file. */
 function midiWarning(w: MidiWarning): string {
   if (w.code === 'dropped' && w.names) return t('Sounds with no pad here were left out: {names}.', { names: w.names.join(', ') });
   if (w.code === 'dropped') return t('Notes on sounds with no pad here were left out (MIDI notes {notes}).', { notes: w.notes.join(', ') });
   if (w.code === 'rough') return t('Some strokes fell between the steps that can be written and were moved to the nearest one.');
   if (w.code === 'jumps') return t('Jumps such as D.S. al Coda were not followed, so the bars play in the order they are written.');
-  if (w.code === 'tempo') return t('Tempos outside {min} to {max} BPM were brought inside that range.', { min: MIN_BPM, max: MAX_BPM });
+  if (w.code === 'tempo') return t('Some tempos were too slow or too fast to write, and were brought to the nearest that can be.');
   return t('Nothing was on the drum channel (10), so every channel was read as drums.');
 }
 
@@ -311,7 +320,6 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
 
   /** The tempo the run starts at, in quarter notes a minute; each bar then keeps its own. */
   const quarters = tempoOf(from);
-  const unit = song.song.time.beat === PPQ ? 'quarter' : 'eighth';
   const running = snap !== null && snap.phase !== 'done';
 
   // The first bar of each part, with its name.
@@ -342,7 +350,7 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
     const played = all.slice(from, to + 1);
     const r = new Runner({
       bpm: quarters,
-      clickTicks: song.song.time.beat,
+      clicks: clicksOf,
       units: [played.map((p, i) => ({ ...p.bar, bpm: tempoOf(from + i) }))],
       demo,
       // Listening is not a try, so it starts straight away.
@@ -486,7 +494,7 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
         <div class="song-group">
           <span class="song-label">{t('Tempo')}</span>
           <Step label={t('Tempo')} value={speed} min={MIN_SPEED} max={MAX_SPEED} step={5} disabled={running} onChange={setSpeed} />
-          <span class="song-count" title={unit === 'quarter' ? t('Counted in quarter notes, as the song is written') : t('Counted in eighth notes, as the song is written')}>% · {tempoText(song.song, speed)}</span>
+          <span class="song-count" title={countedIn(song.song.time.den)}>% · {tempoText(song.song, speed)}</span>
         </div>
         <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
             setLoop(!loop);

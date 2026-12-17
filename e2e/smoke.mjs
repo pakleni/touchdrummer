@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
+import { PPQ } from '../src/core/music.ts';
 
 const SHOTS = new URL('./shots/', import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
@@ -118,7 +119,7 @@ async function play(page, { start, bpm, slots, skip = {}, late = 0, shot, stray 
     return ctx.currentTime >= when + lead && stamp.performanceTime > 0 && Math.abs(exact - rough) < 100;
   }, (2.5 * 60) / bpm);
   await page.evaluate(
-    ({ plan, order, skip, late, bpm, PAD, stray }) => {
+    ({ plan, order, skip, late, bpm, PAD, stray, PPQ }) => {
       const { when, ctx } = window.__first;
       const stamp = ctx.getOutputTimestamp();
       const beat = 60000 / bpm;
@@ -132,7 +133,7 @@ async function play(page, { start, bpm, slots, skip = {}, late = 0, shot, stray 
           for (let g = n.grace; g >= 1; g--) times.push(-35 * g);
           times.push(0);
           for (const offset of times) {
-            const due = origin + slot * 4 * beat + (n.tick / 12) * beat + offset + late;
+            const due = origin + slot * 4 * beat + (n.tick / PPQ) * beat + offset + late;
             setTimeout(() => window.__send(PAD[n.inst], velocity, due), Math.max(0, due - performance.now()));
           }
         }
@@ -141,7 +142,7 @@ async function play(page, { start, bpm, slots, skip = {}, late = 0, shot, stray 
       if (stray) setTimeout(() => window.__send(99, 90, origin + 2 * beat), Math.max(0, origin + 2 * beat - performance.now()));
       window.__first = null;
     },
-    { plan, order, skip, late, bpm, PAD, stray },
+    { plan, order, skip, late, bpm, PAD, stray, PPQ },
   );
   if (shot) {
     await page.waitForTimeout(countIn + 2.4 * 4 * (60000 / bpm));

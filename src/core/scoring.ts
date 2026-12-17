@@ -252,11 +252,14 @@ export function tally(results: Result[], into: Record<string, Tally> = {}): Reco
 }
 
 /**
- * One written stroke as it was played: tick, pad, skills, how late in ms (null if not hit) and velocity.
+ * One written stroke as it was played: where in the bar (at TAKE_PPQ ticks a quarter), pad, skills, how late in ms (null if not hit) and velocity.
  * A stroke written as a ghost note or accent has 'ghost' or 'accent' among its skills.
  * Then a mark for a grace note, a miss that hit another pad, or a ghost or accent at the wrong strength,
  * and for the wrong pad what was hit instead: pad, how late in ms and velocity.
  */
+/** Recordings count a stroke's place in the bar at 12 ticks a quarter, as they always have, whatever the app's own grid. */
+export const TAKE_PPQ = 12;
+
 export type StrokeTake = [
   number,
   Instrument,
@@ -301,7 +304,7 @@ export interface Recording {
 export function takeBar({ source }: Bar, { results, extras }: Pick<BarGrade, 'results' | 'extras'>): BarTake {
   const strokes = results.map((r): StrokeTake => {
     const mark = r.exp.grace ? 'grace' : r.grade === 'wrong' ? 'wrong' : r.dynamicOk === false ? 'strength' : undefined;
-    const stroke: StrokeTake = [r.exp.note.tick, r.exp.note.inst, r.exp.els, r.hit ? Math.round(r.hit.time - r.exp.time) : null, r.hit?.velocity ?? null];
+    const stroke: StrokeTake = [(r.exp.note.tick * TAKE_PPQ) / PPQ, r.exp.note.inst, r.exp.els, r.hit ? Math.round(r.hit.time - r.exp.time) : null, r.hit?.velocity ?? null];
     if (mark) stroke.push(mark);
     if (r.stray) stroke.push([r.stray.inst, Math.round(r.stray.time - r.exp.time), r.stray.velocity]);
     return stroke;

@@ -1,4 +1,4 @@
-import { BAR, type Bar, FEET, type Instrument, type Note, PPQ, TOMS } from './music.ts';
+import { at16, BAR, type Bar, EIGHTH, FEET, type Instrument, type Note, PPQ, SIXTEENTH, SIXTEENTH_TRIPLET, THIRTYSECOND, TOMS, TRIPLET } from './music.ts';
 
 export interface Element {
   id: string;
@@ -47,8 +47,13 @@ export const ELEMENT_IDS = ELEMENTS.map((e) => e.id);
 export const INITIAL_ELEMENTS = 3;
 export const elementById = (id: string): Element | undefined => ELEMENTS.find((e) => e.id === id);
 
-/** Runs of notes that are each a sixteenth after the last, or with `gaps` given, any of those distances (4 is a triplet). */
-function chains(ticks: number[], gaps: number[] = [3]): number[][] {
+/** Runs of notes that are each a sixteenth after the last, or with `gaps` given, any of those distances. */
+/** How close kicks are in a run one foot can't keep up with: a sixteenth, a triplet or anything quicker apart. */
+const KICK_GAPS = [SIXTEENTH, TRIPLET, SIXTEENTH_TRIPLET, THIRTYSECOND];
+/** How close strokes on the drums are in a run that takes both hands. */
+const RUN_GAPS = [SIXTEENTH, SIXTEENTH_TRIPLET, THIRTYSECOND];
+
+function chains(ticks: number[], gaps: number[] = [SIXTEENTH]): number[][] {
   const sorted = [...new Set(ticks)].sort((a, b) => a - b);
   const out: number[][] = [];
   let run: number[] = [];
@@ -72,27 +77,27 @@ export function tagBar(bar: Bar, { resolve }: { resolve?: string } = {}): void {
   const fillAt = bar.fillFrom ?? Infinity;
   const groove = bar.notes.filter((n) => n.tick < fillAt);
   const p = (tick: number) => tick % PPQ;
-  const triplet = groove.some((n) => p(n.tick) === 4 || p(n.tick) === 8);
+  const onEA = (tick: number) => p(tick) === SIXTEENTH || p(tick) === 3 * SIXTEENTH;
+  const triplet = groove.some((n) => p(n.tick) === TRIPLET || p(n.tick) === 2 * TRIPLET);
   // A cymbal on the middle triplet note is straight triplets; on the first and third only, a shuffle.
-  const middle = groove.some((n) => ['hihat', 'openhat', 'ride'].includes(n.inst) && p(n.tick) === 4);
-  const last = groove.some((n) => ['hihat', 'openhat', 'ride'].includes(n.inst) && p(n.tick) === 8);
+  const middle = groove.some((n) => ['hihat', 'openhat', 'ride'].includes(n.inst) && p(n.tick) === TRIPLET);
+  const last = groove.some((n) => ['hihat', 'openhat', 'ride'].includes(n.inst) && p(n.tick) === 2 * TRIPLET);
   // Four or more crashes in a bar keep the time: the crash is ridden, not struck.
   const crashRide = groove.filter((n) => n.inst === 'crash').length >= 4;
   const tripletSkill = !middle && last ? 'shuffle' : 'trip';
   // Sixteenths on the hi-hat: at least two closed strokes on an "e" or "a". One opening on an "e" doesn't change the groove.
-  const sixteenthCymbal = groove.filter((n) => n.inst === 'hihat' && (p(n.tick) === 3 || p(n.tick) === 9)).length >= 2;
+  const sixteenthCymbal = groove.filter((n) => n.inst === 'hihat' && onEA(n.tick)).length >= 2;
   const snareRuns = chains(bar.notes.filter((n) => n.inst === 'snare' && n.dyn !== 'ghost').map((n) => n.tick)).filter((c) => c.length >= 3);
   const inSnareRun = (tick: number) => snareRuns.some((c) => c.includes(tick));
   // Snare 16ths: a run of three or more, a stroke on an "e" or "a", or one right beside such a stroke ("XX_X" is one figure).
   const openSnare = bar.notes.filter((n) => n.inst === 'snare' && n.dyn !== 'ghost');
-  const onEA = (tick: number) => p(tick) === 3 || p(tick) === 9;
   const snare16th = (tick: number) =>
-    inSnareRun(tick) || onEA(tick) || openSnare.some((o) => Math.abs(o.tick - tick) === 3 && onEA(o.tick));
+    inSnareRun(tick) || onEA(tick) || openSnare.some((o) => Math.abs(o.tick - tick) === SIXTEENTH && onEA(o.tick));
   // Half-time: the snare is on 3 and not on 2 or 4, so the strokes on the beats are not the backbeat.
   const halfTime =
-    groove.some((n) => n.inst === 'snare' && n.dyn !== 'ghost' && n.tick === 24) &&
-    !groove.some((n) => n.inst === 'snare' && n.dyn !== 'ghost' && (n.tick === 12 || n.tick === 36));
-  const kickChains = chains(groove.filter((n) => n.inst === 'kick').map((n) => n.tick), [3, 4]);
+    groove.some((n) => n.inst === 'snare' && n.dyn !== 'ghost' && n.tick === at16(2)) &&
+    !groove.some((n) => n.inst === 'snare' && n.dyn !== 'ghost' && (n.tick === at16(1) || n.tick === at16(3)));
+  const kickChains = chains(groove.filter((n) => n.inst === 'kick').map((n) => n.tick), KICK_GAPS);
   const kickRun = (tick: number) => kickChains.find((c) => c.includes(tick))?.length ?? 1;
 
   /** What a stroke is on its own, kept when the time feel or a fill claims it as well. */
@@ -110,8 +115,8 @@ export function tagBar(bar: Bar, { resolve }: { resolve?: string } = {}): void {
         break;
       case 'kick':
         if (pos === 0) e.add('kick13');
-        else if (pos === 6) e.add('kick-and');
-        else if (pos === 3 || pos === 9) e.add('kick-ea');
+        else if (pos === EIGHTH) e.add('kick-and');
+        else if (pos === SIXTEENTH || pos === 3 * SIXTEENTH) e.add('kick-ea');
         break;
       case 'snare':
         // A snare in a fill belongs to the fill. In a groove it is the backbeat, or the half-time snare.
@@ -129,9 +134,9 @@ export function tagBar(bar: Bar, { resolve }: { resolve?: string } = {}): void {
       e.add(fillSkill(fillAt));
       if (TOM_SKILL[n.inst]) e.add(TOM_SKILL[n.inst]!);
       if (n.inst === 'snare' && n.dyn !== 'ghost' && snare16th(n.tick)) e.add('snare16');
-      if (pos === 4 || pos === 8) e.add('trip');
+      if (pos === TRIPLET || pos === 2 * TRIPLET) e.add('trip');
       own(n, pos, e, true);
-    } else if (triplet && pos % 4 === 0) {
+    } else if (triplet && pos % TRIPLET === 0) {
       e.add(tripletSkill);
       own(n, pos, e);
     } else if (TOM_SKILL[n.inst]) {
@@ -156,14 +161,14 @@ export function tagBar(bar: Bar, { resolve }: { resolve?: string } = {}): void {
           break;
         case 'kick':
           if (pos === 0) e.add('kick13');
-          else if (pos === 6) e.add('kick-and');
-          else if (pos === 3 || pos === 9) e.add('kick-ea');
+          else if (pos === EIGHTH) e.add('kick-and');
+          else if (pos === SIXTEENTH || pos === 3 * SIXTEENTH) e.add('kick-ea');
           break;
         case 'snare':
           if (n.dyn === 'ghost') e.add('ghost');
           else if (pos !== 0 && snare16th(n.tick)) e.add('snare16');
           else if (pos === 0) e.add(halfTime ? 'halftime' : 'snare24');
-          else if (pos === 6) e.add('snare-and');
+          else if (pos === EIGHTH) e.add('snare-and');
           break;
       }
     }
@@ -193,8 +198,8 @@ const isDrum = (n: Note) => n.inst === 'snare' || TOMS.includes(n.inst);
  */
 export function handClashes(notes: Note[]): Note[] {
   const drums = notes.filter(isDrum);
-  const running = new Set(chains(drums.filter((n) => n.dyn !== 'ghost').map((n) => n.tick)).filter((c) => c.length >= 3).flat());
-  const sixteenths = notes.filter((n) => (n.inst === 'hihat' || n.inst === 'ride') && (n.tick % PPQ === 3 || n.tick % PPQ === 9)).length >= 2;
+  const running = new Set(chains(drums.filter((n) => n.dyn !== 'ghost').map((n) => n.tick), RUN_GAPS).filter((c) => c.length >= 3).flat());
+  const sixteenths = notes.filter((n) => (n.inst === 'hihat' || n.inst === 'ride') && (n.tick % PPQ === SIXTEENTH || n.tick % PPQ === 3 * SIXTEENTH)).length >= 2;
   const struck = new Set(drums.map((n) => n.tick));
   return notes.filter((n) => CYMBALS.includes(n.inst) && (running.has(n.tick) || (sixteenths && n.inst !== 'crash' && struck.has(n.tick))));
 }
@@ -207,7 +212,7 @@ export function unplayable(bar: Bar): string | null {
   for (const n of bar.notes) {
     if (!n.grace) continue;
     graced.set(n.tick, (graced.get(n.tick) ?? 0) + 1);
-    if (n.grace === 2) graced.set(n.tick - 3, (graced.get(n.tick - 3) ?? 0) + 1);
+    if (n.grace === 2) graced.set(n.tick - SIXTEENTH, (graced.get(n.tick - SIXTEENTH) ?? 0) + 1);
   }
   for (const [tick, notes] of byTick) {
     const hands = notes.filter((n) => !FEET.includes(n.inst as Instrument));
@@ -222,7 +227,7 @@ export function unplayable(bar: Bar): string | null {
   // A crash that keeps the time takes the place of the other cymbals.
   if (bar.notes.filter((n) => n.inst === 'crash').length >= 4 && (has('ride') || has('hihat') || has('openhat'))) return 'a crash is keeping the time, so it can\'t share the bar with a ride or hi-hat';
   // Three kicks in a row need a second pedal, which a standard kit doesn't have.
-  if (chains(bar.notes.filter((n) => n.inst === 'kick').map((n) => n.tick), [3, 4]).some((c) => c.length > 2)) return 'three kicks in a row need a double pedal';
+  if (chains(bar.notes.filter((n) => n.inst === 'kick').map((n) => n.tick), KICK_GAPS).some((c) => c.length > 2)) return 'three kicks in a row need a double pedal';
   if (handClashes(bar.notes).length) return 'a cymbal is written on the same step as a run of drum hits, and both hands are on the drums';
   return null;
 }
@@ -253,7 +258,7 @@ export function impossible(bar: Bar): Note[] {
       for (const n of left) {
         if (!n.grace) continue;
         graced.set(n.tick, (graced.get(n.tick) ?? 0) + 1);
-        if (n.grace === 2) graced.set(n.tick - 3, (graced.get(n.tick - 3) ?? 0) + 1);
+        if (n.grace === 2) graced.set(n.tick - SIXTEENTH, (graced.get(n.tick - SIXTEENTH) ?? 0) + 1);
       }
       for (const [tick, notes] of Map.groupBy(left, (n) => n.tick)) {
         const hands = notes.filter((n) => !FEET.includes(n.inst));
@@ -272,7 +277,7 @@ export function impossible(bar: Bar): Note[] {
       const gone = keep === 'crash' ? ['ride', 'hihat', 'openhat'] : keep === 'ride' ? ['hihat', 'openhat'] : ['ride'];
       drop(left.filter((n) => gone.includes(n.inst)));
     } else if (why.startsWith('three kicks')) {
-      const run = chains(left.filter((n) => n.inst === 'kick').map((n) => n.tick), [3, 4]).find((c) => c.length > 2)!;
+      const run = chains(left.filter((n) => n.inst === 'kick').map((n) => n.tick), KICK_GAPS).find((c) => c.length > 2)!;
       drop([left.find((n) => n.inst === 'kick' && n.tick === run[1])!]);
     } else drop(handClashes(left));
     if (out.length === before) break;

@@ -44,6 +44,10 @@ const STAVE_Y = 20;
 /** Extra room above each line for the names of parts, when there are any. */
 const LABEL_GAP = 16;
 const CLEF_W = 72;
+/** The narrowest a bar is drawn, so a very short one (1/16, 7/32) still has room for its signature and notes. */
+const MIN_BAR_W = 110;
+/** The room a time signature takes at the start of a bar. */
+const SIG_W = 40;
 /** Four bars to a line from this width, two from WIDE_PX, and one below that so the notes stay readable. */
 const FULL_PX = 860;
 const WIDE_PX = 520;
@@ -56,7 +60,7 @@ interface Geometry {
   height: number;
   scale: number;
   /** `len` is the bar's length in ticks and `beat` the ticks between beats. */
-  bars: { index: number; x: number; w: number; row: number; len: number; beat: number; pulse: number; anchors: { tick: number; x: number }[] }[];
+  bars: { index: number; x: number; w: number; row: number; len: number; clicks: number[]; pulse: number; anchors: { tick: number; x: number }[] }[];
   markers: { key: string; x: number; y: number }[];
   /** Extra height above each line, for part names. */
   gap: number;
@@ -77,7 +81,21 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
   const renderer = new Renderer(host, Renderer.Backends.SVG);
   const scale = scaleFor(perRow);
   const width = pixels / scale;
-  const height = Math.ceil(shown.length / perRow) * (ROW_H + gap);
+  // A line holds up to `perRow` bars and no more music than that many bars of 4/4, so a long bar (12/8, 7/4) starts a new line
+  // or takes one to itself rather than squeezing the others.
+  const rows: number[] = [];
+  for (let k = 0, row = 0, count = 0, ticks = 0; k < shown.length; k++) {
+    const len = barLen(shown[k]!.bar);
+    if (count && (count === perRow || ticks + len > perRow * BAR)) {
+      row++;
+      count = 0;
+      ticks = 0;
+    }
+    rows.push(row);
+    count++;
+    ticks += len;
+  }
+  const height = ((rows.at(-1) ?? 0) + 1) * (ROW_H + gap);
   renderer.resize(width, height);
   const context = renderer.getContext();
   context.setFillStyle(ink);
@@ -88,15 +106,31 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
 
   // A bar is as wide as it is long, so the playhead keeps one speed across a short bar. A full line of equal bars
   // splits evenly; a line that isn't full borrows the scale of the one before it.
+  /** Whether a bar starts with its signature written: the first bar, and wherever it changes. */
+  const signed = (k: number) => k === 0 || (shown[k - 1]!.bar.time ?? '4/4') !== (shown[k]!.bar.time ?? '4/4');
   const xs: number[] = [];
   const ws: number[] = [];
   let unit = 0;
-  for (let from = 0; from < shown.length; from += perRow) {
-    const lens = shown.slice(from, from + perRow).map((s) => barLen(s.bar));
-    if (lens.length === perRow || !unit) unit = (barW * lens.length) / lens.reduce((a, b) => a + b, 0);
+  for (let from = 0; from < shown.length; ) {
+    let to = from;
+    while (to < shown.length && rows[to] === rows[from]) to++;
+    const lens = shown.slice(from, to).map((s) => barLen(s.bar));
+    const sum = lens.reduce((a, b) => a + b, 0);
+    // A full line fills the width; a last line that isn't full keeps the scale of the one before, as far as it fits.
+    if (to < shown.length || lens.length === perRow) unit = (barW * perRow) / sum;
+    else unit = Math.min(unit || (barW * lens.length) / sum, (barW * perRow) / sum);
+    // A bar too short to read is widened, more so when it starts with a signature, and the others on its line give up
+    // that room between them.
+    const raw = lens.map((len) => unit * len);
+    const least = lens.map((_, c) => MIN_BAR_W + (signed(from + c) ? SIG_W : 0));
+    const narrow = raw.map((w, c) => w < least[c]!);
+    const short = least.reduce((n, w, c) => n + (narrow[c] ? w : 0), 0);
+    const wide = raw.reduce((n, w, c) => n + (narrow[c] ? 0 : w), 0);
+    const squeeze = short && wide ? Math.max(0.5, (raw.reduce((a, b) => a + b, 0) - short) / wide) : 1;
+    from = to;
     let at = 10;
-    lens.forEach((len, c) => {
-      const w = unit * len + (c === 0 ? CLEF_W : 0);
+    lens.forEach((_, c) => {
+      const w = (narrow[c] ? least[c]! : raw[c]! * squeeze) + (c === 0 ? CLEF_W : 0);
       xs.push(at);
       ws.push(w);
       at += w;
@@ -104,15 +138,15 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
   }
 
   shown.forEach(({ index, bar }, k) => {
-    const row = Math.floor(k / perRow);
-    const col = k % perRow;
+    const row = rows[k]!;
+    const col = k > 0 && rows[k - 1] === row ? 1 : 0;
     const w = ws[k]!;
     const x = xs[k]!;
     const stave = new Stave(x, row * (ROW_H + gap) + gap + STAVE_Y, w);
     if (col === 0) stave.addClef('percussion');
     const sig = parseTime(bar.time ?? '4/4')!;
     // The signature is written first, and again wherever it changes.
-    if (k === 0 || (shown[k - 1]!.bar.time ?? '4/4') !== sig.text) stave.addTimeSignature(sig.text);
+    if (signed(k)) stave.addTimeSignature(sig.text);
     stave.setStyle(inked);
     stave.setContext(context).draw();
 
@@ -160,12 +194,12 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
       });
       if (group.triplet) tuplets.push(new Tuplet(staveNotes, { numNotes: 3, notesOccupied: 2 }));
       for (const [a, b] of group.runs ?? []) tuplets.push(new Tuplet(staveNotes.slice(a, b), { numNotes: 3, notesOccupied: 2 }));
-      const beamable = staveNotes.filter((n, i) => !n.isRest() && group.symbols[i]!.length < 12 && group.symbols[i]!.duration !== 'q');
+      const beamable = staveNotes.filter((n, i) => !n.isRest() && group.symbols[i]!.length < PPQ && group.symbols[i]!.duration !== 'q');
       if (beamable.length > 1) beams.push(new Beam(beamable));
       return staveNotes;
     });
 
-    const voice = new Voice(sig.len === BAR ? { numBeats: 4, beatValue: 4 } : { numBeats: sig.len / 6, beatValue: 8 }).setMode(Voice.Mode.SOFT);
+    const voice = new Voice({ numBeats: sig.num, beatValue: sig.den }).setMode(Voice.Mode.SOFT);
     voice.addTickables(tickables);
     new Formatter().joinVoices([voice]).format([voice], Math.max(20, stave.getNoteEndX() - stave.getNoteStartX() - 14));
     voice.draw(context, stave);
@@ -186,7 +220,7 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
       const ys = note.getYs();
       chord.forEach((n, i) => geometry.markers.push({ key: `${index}:${n.tick}:${n.inst}`, x: note.getAbsoluteX() + 5, y: ys[i]! }));
     }
-    geometry.bars.push({ index, x, w, row, len: sig.len, beat: sig.beat, pulse: sig.pulse, anchors });
+    geometry.bars.push({ index, x, w, row, len: sig.len, clicks: sig.clicks, pulse: sig.pulse, anchors });
   });
   // A bar ends where the next one's first symbol is, so the playhead crosses the barline without
   // slowing down. At the end of a line it carries on at the bar's own pace, up to the barline.
@@ -244,11 +278,14 @@ export interface StaffProps {
  * A tempo mark such as "♩ = 60" or "♪ = 120", counted in the bar's own beat, for a song bar whose tempo
  * differs from the bar before it (or the first bar). Lesson bars have no tempo of their own and get none.
  */
-function tempoMark(bars: Bar[], i: number, speed: number): string | null {
+/** The note a tempo counts, by its length in ticks, as the music font's metronome marks: whole, half, quarter, eighth, sixteenth, 32nd. */
+const NOTE_GLYPHS: Record<number, string> = { [4 * PPQ]: '\uECA2', [2 * PPQ]: '\uECA3', [PPQ]: '\uECA5', [PPQ / 2]: '\uECA7', [PPQ / 4]: '\uECA9', [PPQ / 8]: '\uECAB' };
+
+function tempoMark(bars: Bar[], i: number, speed: number): { note: string; bpm: number } | null {
   const bpm = bars[i]?.bpm;
   if (bpm === undefined || (i > 0 && bars[i - 1]!.bpm === bpm)) return null;
   const beat = parseTime(bars[i]!.time ?? '4/4')!.beat;
-  return `${beat === PPQ ? '♩' : '♪'} = ${Math.round((bpm * speed * PPQ) / beat / 100)}`;
+  return { note: NOTE_GLYPHS[beat] ?? NOTE_GLYPHS[PPQ]!, bpm: Math.round((bpm * speed * PPQ) / beat / 100) };
 }
 
 /** The whole lesson, four bars to a line on a wide screen. A phone shows the bar being played and the three after it. */
@@ -348,11 +385,14 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
       el.setAttribute('y1', String(top - 20));
       el.setAttribute('y2', String(top + 70));
       // The first fifth of every click, the first of the bar brightest. In 6/8 the start of each group of three is a little brighter than the clicks between.
-      const on = tick < b.len && tick % b.beat < b.beat * 0.2;
+      const k = b.clicks.findLastIndex((c) => c <= tick);
+      const from = b.clicks[k] ?? 0;
+      const gap = (b.clicks[k + 1] ?? b.len) - from;
+      const on = tick < b.len && tick - from < gap * 0.2;
       lit.style.display = on ? '' : 'none';
       if (!on) return;
-      lit.classList.toggle('downbeat', tick < b.beat);
-      lit.classList.toggle('pulse', b.pulse > b.beat && tick >= b.beat && tick % b.pulse < b.beat);
+      lit.classList.toggle('downbeat', k === 0);
+      lit.classList.toggle('pulse', k > 0 && b.pulse > gap && from % b.pulse === 0);
       lit.setAttribute('x', String(b.x));
       lit.setAttribute('y', String(top - 16));
       lit.setAttribute('width', String(b.w));
@@ -378,14 +418,25 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
               const rowY = b.row * (ROW_H + layout.gap);
               const top = rowY + layout.gap + STAVE_Y;
               const picked = selection && b.index >= selection[0] && b.index <= selection[1];
+              const mark = tempoMark(bars, b.index, speed);
               return (
                 <g key={b.index}>
                   {picked && <rect class="bar-picked" x={b.x} y={top - 16} width={b.w} height={98} rx={6} />}
                   {current && <rect class="bar-now" x={b.x} y={top - 16} width={b.w} height={98} rx={6} />}
-                  <text class="bar-number" x={b.x + 4} y={layout.gap ? rowY + 12 : top - 6}>
+                  {/* A label stays inside its bar, so the names over narrow bars don't run into each other. */}
+                  <clipPath id={`bar-label-${b.index}`}>
+                    <rect x={b.x} y={rowY} width={Math.max(0, b.w - 4)} height={layout.gap ? layout.gap + 2 : top} />
+                  </clipPath>
+                  <text class="bar-number" x={b.x + 4} y={layout.gap ? rowY + 12 : top - 6} clip-path={`url(#bar-label-${b.index})`}>
                     {b.index + 1}
                     {labels?.[b.index] ? ` · ${labels[b.index]}` : ''}
-                    {tempoMark(bars, b.index, speed) && <tspan class="tempo-mark">{` · ${tempoMark(bars, b.index, speed)}`}</tspan>}
+                    {mark && (
+                      <tspan class="tempo-mark">
+                        {' · '}
+                        <tspan class="tempo-note">{mark.note}</tspan>
+                        {` = ${mark.bpm}`}
+                      </tspan>
+                    )}
                   </text>
                   {onPick && (
                     <rect class="bar-hit" x={b.x} y={top - 16} width={b.w} height={98} onClick={(e) => onPick(b.index, e.shiftKey)} />

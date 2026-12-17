@@ -129,21 +129,24 @@ test('the tempo map: a tempo change mid-song gives those bars their own bpm', ()
   assert.deepEqual(playOrder(p.song).map((b) => b.bar.bpm ?? quarterBpm(p.song)), [120, 120, 90, 90]);
 });
 
-test('signatures: changes, 2/2 written as 4/4, and silence before the drums left out', () => {
+test('signatures: changes, the file\'s own signatures kept, and silence before the drums left out', () => {
   const bars = [...rock(1), ...[0, 960, 1920].map((t) => hit(1920 * 2 + t, 36))];
   const r = convert(smf([[sig(0, 2, 2), sig(1920 * 2, 6, 8)], bars]));
   const p = parseSong(r.text);
   assert.ok(p.ok);
   if (!p.ok) return;
-  assert.equal(p.song.time.text, '4/4');
+  assert.equal(p.song.time.text, '2/2', 'cut time stays cut time');
   const order = playOrder(p.song);
   assert.equal(order.length, 3, 'the empty first bar is gone');
-  assert.deepEqual(order.map((b) => b.bar.time ?? '4/4'), ['4/4', '6/8', '6/8']);
-  assert.equal(midiToSong(smf([[sig(0, 7, 16)], [hit(0, 36)]]), 'x', name).ok, false, 'odd sixteenths have no place in the app');
-  // Some files start with a tiny empty bar, such as one sixteenth in 1/16, before the song: it is dropped with the silence.
-  const pickup = convert(smf([[sig(0, 1, 16), sig(120, 4, 4)], rock(0).map((e) => ({ ...e, tick: e.tick + 120 }))]));
+  assert.deepEqual(order.map((b) => b.bar.time), ['2/2', '6/8', '6/8']);
+  const odd = convert(smf([[sig(0, 7, 16)], [hit(0, 36), hit(240, 38), hit(480, 36)]]));
+  assert.equal(JSON.parse(odd.text).time, '7/16', 'odd sixteenths are written as they are');
+  assert.equal(JSON.parse(convert(smf([[sig(0, 7, 32)], [hit(0, 36), hit(60, 38)]])).text).time, '7/32', 'and so are 32nds');
+  assert.equal(midiToSong(smf([[sig(0, 7, 64)], [hit(0, 36)]]), 'x', name).ok, false, 'sixty-fourths have no place in the app');
+  // Some files start with a tiny empty bar in a signature the app can't write, such as 1/64, before the song: it is dropped with the silence.
+  const pickup = convert(smf([[sig(0, 1, 64), sig(30, 4, 4)], rock(0).map((e) => ({ ...e, tick: e.tick + 30 }))]));
   assert.deepEqual(JSON.parse(pickup.text).sections[0].bars, [{ hihat: 'xxxxxxxx', snare: '-x-x', kick: 'xx' }]);
-  assert.equal(midiToSong(smf([[sig(0, 1, 16), sig(120, 4, 4)], [hit(0, 36), ...rock(0).map((e) => ({ ...e, tick: e.tick + 120 }))]]), 'x', name).ok, false, 'but not when drums are in it');
+  assert.equal(midiToSong(smf([[sig(0, 1, 64), sig(30, 4, 4)], [hit(0, 36), ...rock(0).map((e) => ({ ...e, tick: e.tick + 30 }))]]), 'x', name).ok, false, 'but not when drums are in it');
 });
 
 test('markers name the sections, and sounds with no pad are left out with a warning', () => {
