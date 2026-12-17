@@ -1,7 +1,6 @@
 import { defaultNoteMap } from './midimap.ts';
-import { type Instrument, parseTime, PPQ, type TimeSig } from './music.ts';
-import { MAX_BPM, MIN_BPM } from './progress.ts';
-import { parseSong, SONG_FORMAT, SONG_VERSION, stepCounts } from './song.ts';
+import { type Instrument, parseTime, PPQ, SIXTEENTH, type TimeSig } from './music.ts';
+import { bpmLimits, parseSong, SONG_FORMAT, SONG_VERSION, stepCounts } from './song.ts';
 
 /**
  * Turns a Standard MIDI File into a song file: the drum notes (channel 10) on the pads the app knows, cut into bars by the
@@ -150,13 +149,8 @@ export function readMidi(bytes: Uint8Array): MidiFile {
   }
 }
 
-/** The signature as the app writes it: halves and wholes become quarters (2/2 is 4/4), and an even count of 16ths becomes 8ths. */
-function appTime(num: number, den: number): TimeSig | null {
-  if (den === 1) return parseTime(`${num * 4}/4`);
-  if (den === 2) return parseTime(`${num * 2}/4`);
-  if (den === 16 && num % 2 === 0) return parseTime(`${num / 2}/8`);
-  return parseTime(`${num}/${den}`);
-}
+/** The file's signature, as the app writes it, or null for one it can't (such as anything over 32). */
+const appTime = (num: number, den: number): TimeSig | null => parseTime(`${num}/${den}`);
 
 /** The velocities of a ghost note and an accent in a file that marks them. */
 export const GHOST = 30;
@@ -239,7 +233,7 @@ export function drumsToSong(file: MidiFile, name: string, section: (from: number
   };
 
   // Bars, from the signatures. A signature that doesn't fall on a bar line starts at the next one.
-  // One the app can't write (such as 1/16) is only a problem if a bar that is kept has it: a short empty bar before the drums is dropped.
+  // One the app can't write (such as 1/32) is only a problem if a bar that is kept has it: a short empty bar before the drums is dropped.
   const last = hits.at(-1)!.tick;
   const spans: { start: number; len: number; time: TimeSig | null; sig: string }[] = [];
   let sigAt = 0;
@@ -283,8 +277,9 @@ export function drumsToSong(file: MidiFile, name: string, section: (from: number
         return step < c && (Math.abs(at - step) * len) / c <= Math.min(len / c / 6, ppq / 8);
       });
     let n = counts.find(fits);
+    // Strokes that fit no grid were played loosely, not written finely: they go on the finest grid of sixteenths or longer.
     if (n === undefined) {
-      n = counts.at(-1)!;
+      n = counts.filter((c) => time.len / c >= SIXTEENTH).at(-1) ?? counts.at(-1)!;
       rough++;
     }
     const cells: Partial<Record<Instrument, { v: number; tick: number; grace?: boolean }[][]>> = {};
@@ -312,10 +307,12 @@ export function drumsToSong(file: MidiFile, name: string, section: (from: number
       if (chars.some((c) => c !== '-')) lanes[inst] = coarsest(chars, counts);
     }
     let quarters = ((len / ppq) * 60e6) / usBetween(start, start + len);
-    const beatQuarters = (q: number) => (q * PPQ) / time.beat;
-    if (beatQuarters(quarters) < MIN_BPM || beatQuarters(quarters) > MAX_BPM) {
+    // A tempo the bar's signature can't be written at is brought to the nearest it can.
+    const [lo, hi] = bpmLimits(time);
+    const inBeats = (quarters * PPQ) / time.beat;
+    if (inBeats < lo || inBeats > hi) {
       clamped = true;
-      quarters = (Math.min(MAX_BPM, Math.max(MIN_BPM, beatQuarters(quarters))) * time.beat) / PPQ;
+      quarters = (Math.min(hi, Math.max(lo, inBeats)) * time.beat) / PPQ;
     }
     return { time, quarters, lanes };
   });

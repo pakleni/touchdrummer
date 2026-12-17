@@ -5,7 +5,10 @@ import { generateBar, generateFill, planLesson } from '../src/core/generator.ts'
 import { en } from '../src/i18n/en.ts';
 import { MIN_BARS } from '../src/core/progress.ts';
 import { parsePhrase, PHRASES } from '../src/core/library.ts';
-import { BAR, type Bar, type Phrase } from '../src/core/music.ts';
+import { BAR, type Bar, type Phrase, PPQ } from '../src/core/music.ts';
+
+/** Places in a bar, written in twelfths of a quarter note below: 3 is a sixteenth, 12 a beat. */
+const at = (twelfths: number) => (twelfths * PPQ) / 12;
 import { spellBar } from '../src/core/notation.ts';
 import { makeRng } from '../src/core/rng.ts';
 
@@ -144,10 +147,20 @@ test('elements are tagged by what is played', () => {
   assert.deepEqual(resolve.notes.find((n) => n.inst === 'crash')!.els.sort(), ['crash1', 'fill-long']);
 });
 
+test('lessons stay on the sixteenth and eighth-triplet grid, however fine the app can write', () => {
+  const onGrid = (bar: Bar) => bar.notes.every((n) => n.tick % (PPQ / 4) === 0 || n.tick % (PPQ / 3) === 0);
+  for (const phrase of PHRASES) for (const bar of phrase) assert.ok(onGrid(bar), bar.source);
+  for (let seed = 0; seed < 300; seed++) {
+    const bar = generateBar(makeRng(seed), ALL);
+    if (bar) assert.ok(onGrid(bar), `seed ${seed}`);
+    for (const b of generateFill(makeRng(seed), ALL) ?? []) assert.ok(onGrid(b), `fill seed ${seed}`);
+  }
+});
+
 test('a fill is by its length: one beat, or longer', () => {
-  assert.equal(fillSkill(36), 'fill-beat', 'one beat');
-  assert.equal(fillSkill(24), 'fill-long', 'two beats');
-  assert.equal(fillSkill(12), 'fill-long', 'three beats');
+  assert.equal(fillSkill(at(36)), 'fill-beat', 'one beat');
+  assert.equal(fillSkill(at(24)), 'fill-long', 'two beats');
+  assert.equal(fillSkill(at(12)), 'fill-long', 'three beats');
   assert.equal(fillSkill(0), 'fill-long', 'the whole bar');
 });
 
@@ -369,13 +382,13 @@ test('broken-up sixteenths on the snare are snare 16ths, and the backbeat and gh
     const [bar] = parsePhrase({ id: 't', lanes: { hihat: 'x-x-x-x-x-x-x-x-', snare, kick: 'x-------x-------' } });
     return new Map(bar!.notes.filter((n) => n.inst === 'snare').map((n) => [n.tick, n.els.filter((e) => ['snare16', 'snare24', 'ghost'].includes(e))]));
   };
-  assert.deepEqual(tagsOf('----x--x--------').get(21), ['snare16'], 'a lone "a"');
+  assert.deepEqual(tagsOf('----x--x--------').get(at(21)), ['snare16'], 'a lone "a"');
   const gap = tagsOf('----x-------xx-x');
-  assert.deepEqual([gap.get(12 * 3), gap.get(39), gap.get(45)], [['snare24'], ['snare16'], ['snare16']], 'XX_X, with the backbeat still on 2 & 4');
+  assert.deepEqual([gap.get(at(36)), gap.get(at(39)), gap.get(at(45))], [['snare24'], ['snare16'], ['snare16']], 'XX_X, with the backbeat still on 2 & 4');
   const other = tagsOf('----x-------x-xx');
-  assert.deepEqual([other.get(36), other.get(42), other.get(45)], [['snare24'], ['snare16'], ['snare16']], 'X_XX');
+  assert.deepEqual([other.get(at(36)), other.get(at(42)), other.get(at(45))], [['snare24'], ['snare16'], ['snare16']], 'X_XX');
   assert.deepEqual([...tagsOf('----x-------x---').values()], [['snare24'], ['snare24']], 'a backbeat on its own');
-  assert.deepEqual(tagsOf('----x--g--------').get(21), ['ghost'], 'a ghost note on an "a" stays a ghost note');
+  assert.deepEqual(tagsOf('----x--g--------').get(at(21)), ['ghost'], 'a ghost note on an "a" stays a ghost note');
 });
 
 test('strokes keep their own skill inside triplet bars and fills', () => {
@@ -383,17 +396,17 @@ test('strokes keep their own skill inside triplet bars and fills', () => {
   const tags = (bar: Bar, inst: string, tick: number) => bar.notes.find((n) => n.inst === inst && n.tick === tick)!.els;
   const trip = one({ crash: 'x-----------', hihat: '-xxxxxxxxxxx', snare: '---x-----x--', kick: 'x-----x-----', pedal: '--x---------' });
   assert.ok(tags(trip, 'crash', 0).includes('crash1') && tags(trip, 'crash', 0).includes('trip'), 'a crash');
-  assert.ok(tags(trip, 'pedal', 8).includes('pedal'), 'the foot');
-  assert.ok(tags(trip, 'snare', 12).includes('snare24'), 'the backbeat');
+  assert.ok(tags(trip, 'pedal', at(8)).includes('pedal'), 'the foot');
+  assert.ok(tags(trip, 'snare', at(12)).includes('snare24'), 'the backbeat');
   const fill = one({ hihat: 'x-x-x-x-x-x-----', snare: '----x-------xx-x', kick: 'x-------x-----x-' }, 4);
-  assert.ok(tags(fill, 'kick', 42).includes('kick-and') || tags(fill, 'kick', 42).includes('fill-beat'), 'a kick in a fill');
+  assert.ok(tags(fill, 'kick', at(42)).includes('kick-and') || tags(fill, 'kick', at(42)).includes('fill-beat'), 'a kick in a fill');
   const hand = one({ hihat: 'x-x-x-x-x-x-x-x-', snare: '----x-------x---', kick: 'x-------x-----x-' }, 4);
-  assert.ok(tags(hand, 'kick', 42).includes('kick-and'), 'a kick on the "&" in a fill is kick-and');
+  assert.ok(tags(hand, 'kick', at(42)).includes('kick-and'), 'a kick on the "&" in a fill is kick-and');
 });
 
 test('a double kick on a triplet counts as kick doubles, and three in a row are not playable', () => {
   const [bar] = parsePhrase({ id: 't', lanes: { hihat: 'xxxxxxxxxxxx', snare: '---x-----x--', kick: 'xx----x-----' } });
-  assert.ok(bar!.notes.filter((n) => n.inst === 'kick' && n.tick < 8).every((n) => n.els.includes('dkick')));
+  assert.ok(bar!.notes.filter((n) => n.inst === 'kick' && n.tick < at(8)).every((n) => n.els.includes('dkick')));
   const [three] = parsePhrase({ id: 't', lanes: { hihat: 'xxxxxxxxxxxx', snare: '---x-----x--', kick: 'xxx---------' } });
   assert.equal(isPlayable(three!), false);
 });
@@ -404,7 +417,7 @@ test('a flam or drag takes a hand, so it never sits on a cymbal stroke', () => {
     for (const g of bar!.notes.filter((n) => n.grace)) assert.ok(!bar!.notes.some((n) => n.tick === g.tick && ['hihat', 'openhat', 'ride'].includes(n.inst)), `${id} at ${g.tick}`);
   }
   const [bar] = parsePhrase({ id: 't', lanes: { crash: 'x-------', snare: '--f---f-', kick: 'x---x---' } });
-  bar!.notes.find((n) => n.inst === 'crash')!.tick = 12;
+  bar!.notes.find((n) => n.inst === 'crash')!.tick = at(12);
   assert.equal(isPlayable(bar!), false, 'a crash under a flam is three hands');
   for (let seed = 0; seed < 300; seed++) {
     const g = generateBar(makeRng(seed), ALL, 'grace');
@@ -425,9 +438,9 @@ test('generated open hi-hats sometimes sit on an "e" or "a"', () => {
   const ticks = new Set<number>();
   for (let seed = 0; seed < 400; seed++) {
     const bar = generateBar(makeRng(seed), ALL, 'open');
-    for (const n of bar?.notes ?? []) if (n.inst === 'openhat') ticks.add(n.tick % 12);
+    for (const n of bar?.notes ?? []) if (n.inst === 'openhat') ticks.add(n.tick % PPQ);
   }
-  assert.ok(ticks.has(6) && (ticks.has(3) || ticks.has(9)), [...ticks].join());
+  assert.ok(ticks.has(at(6)) && (ticks.has(at(3)) || ticks.has(at(9))), [...ticks].join());
 });
 
 test('a snare on 3 with none on 2 or 4 is half-time, and a normal backbeat is not', () => {
@@ -450,7 +463,7 @@ test('generated half-time bars have the snare on 3 alone, and only once the skil
     if (!bar) continue;
     made++;
     const snares = bar.notes.filter((n) => n.inst === 'snare' && n.dyn !== 'ghost').map((n) => n.tick);
-    assert.deepEqual(snares.filter((t) => t % 12 === 0 && t !== 0), [24], `seed ${seed}`);
+    assert.deepEqual(snares.filter((t) => t % PPQ === 0 && t !== 0), [at(24)], `seed ${seed}`);
     assert.ok(isPlayable(bar));
   }
   assert.ok(made > 150, `${made}`);
@@ -485,8 +498,8 @@ test('generated hi-hat foot only plays under the ride, and a fill never starts o
 
 test('a snare in a fill belongs to the fill, and the snare on 3 in half-time triplets is half-time', () => {
   const fill = parsePhrase({ id: 't', fillFrom: 3, lanes: { hihat: 'xxxx----', snare: '--x-x-x-', kick: 'x-------' } } as never)[0]!;
-  for (const n of fill.notes.filter((x) => x.inst === 'snare' && x.tick >= 24)) assert.ok(!n.els.includes('snare24'), `snare at ${n.tick}`);
-  assert.ok(fill.notes.find((n) => n.inst === 'snare' && n.tick === 12)!.els.includes('snare24'), 'the backbeat before the fill is still the backbeat');
+  for (const n of fill.notes.filter((x) => x.inst === 'snare' && x.tick >= at(24))) assert.ok(!n.els.includes('snare24'), `snare at ${n.tick}`);
+  assert.ok(fill.notes.find((n) => n.inst === 'snare' && n.tick === at(12))!.els.includes('snare24'), 'the backbeat before the fill is still the backbeat');
   const half = parsePhrase({ id: 't', lanes: { hihat: 'xxxxxxxxxxxx', snare: '------x-----', kick: 'x-----------' } })[0]!;
   assert.deepEqual(half.notes.find((n) => n.inst === 'snare')!.els.filter((e) => e.startsWith('snare') || e === 'halftime'), ['halftime']);
 });

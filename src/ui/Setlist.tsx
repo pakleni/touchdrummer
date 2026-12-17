@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { type LessonSummary, Runner, type RunnerState } from '../audio/runner.ts';
-import { INSTRUMENT_NAMES } from '../core/music.ts';
+import { clicksOf, INSTRUMENT_NAMES } from '../core/music.ts';
 import { toleranceAt } from '../core/progress.ts';
 import { playOrder, quarterBpm } from '../core/song.ts';
 import { MAX_SETLISTS, type SavedSetlist } from '../core/sync.ts';
@@ -82,7 +82,7 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
     audio.setVolumes(s.clickVolume, s.drumVolume);
     const r = new Runner({
       bpm: quarters,
-      clickTicks: song.time.beat,
+      clicks: clicksOf,
       units: [units],
       demo: false,
       countIn: true,

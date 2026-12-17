@@ -13,8 +13,8 @@ export interface RunnerConfig {
   picks?: BarPick[];
   /** Play the written bars once, to listen to them. Nothing is graded. */
   demo: boolean;
-  /** Ticks between clicks: a quarter note unless the song counts in eighths. */
-  clickTicks?: number;
+  /** Where each bar clicks, in ticks from its start: every quarter note unless given (songs click by each bar's signature). */
+  clicks?: (bar: Bar) => number[];
   /** A bar of clicks before the first bar. On unless false. */
   countIn?: boolean;
   /** Go round again after the last bar, with no gap and no new count-in, until `loop` is turned off. Can be changed while running. */
@@ -108,8 +108,9 @@ export class Runner {
   private clicks: { ms: number; bar: boolean }[] = [];
   private nextClick = 0;
   /** The count-in's click: the first bar's. */
-  private clickMs: number;
-  private countBeats: number;
+  /** How long the count-in bar takes, and when each of its clicks sounds, in ms before the first bar. */
+  private countInMs: number;
+  private countClicks: number[];
   private demoSlot = 0;
   private scoredAt = 0;
   private dirty = true;
@@ -135,13 +136,13 @@ export class Runner {
     this.flow = new LessonFlow(cfg.units);
     this.barPlays = this.flow.bars.map(() => 0);
     this.barClean = this.flow.bars.map(() => 0);
-    const click = cfg.clickTicks ?? PPQ;
-    this.clickMs = tickToMs(click, this.bpmOf(this.flow.bars[0]!));
     for (const bar of this.flow.bars) this.starts.push(this.starts.at(-1)! + tickToMs(barLen(bar), this.bpmOf(bar)));
     this.total = this.starts.at(-1)!;
-    // The count-in is one bar of clicks, the first one stressed, then each bar clicks the same way.
-    this.countBeats = cfg.countIn === false ? 0 : Math.max(1, Math.round(barLen(this.flow.bars[0]!) / click));
-    for (let i = -this.countBeats; i < 0; i++) this.clicks.push({ ms: i * this.clickMs, bar: i === -this.countBeats });
+    // The count-in is the first bar's clicks, the first one stressed, then each bar clicks the same way.
+    const first = this.flow.bars[0]!;
+    this.countInMs = cfg.countIn === false ? 0 : tickToMs(barLen(first), this.bpmOf(first));
+    this.countClicks = cfg.countIn === false ? [] : this.clicksOf(first).map((tick) => tickToMs(tick, this.bpmOf(first)) - this.countInMs);
+    this.countClicks.forEach((ms, i) => this.clicks.push({ ms, bar: i === 0 }));
     this.addClicks(0);
     this.state = {
       phase: 'countin',
@@ -161,12 +162,16 @@ export class Runner {
     return bar.bpm ?? this.cfg.bpm;
   }
 
+  /** Where a bar clicks, in ticks from its start. */
+  private clicksOf(bar: Bar): number[] {
+    if (this.cfg.clicks) return this.cfg.clicks(bar);
+    return Array.from({ length: Math.ceil(barLen(bar) / PPQ) }, (_, k) => k * PPQ);
+  }
+
   /** The clicks of one pass round the bars. */
   private addClicks(pass: number) {
-    const click = this.cfg.clickTicks ?? PPQ;
     this.flow.bars.forEach((bar, b) => {
-      const ms = tickToMs(click, this.bpmOf(bar));
-      for (let k = 0; k * click < barLen(bar); k++) this.clicks.push({ ms: pass * this.total + this.starts[b]! + k * ms, bar: k === 0 });
+      this.clicksOf(bar).forEach((tick, k) => this.clicks.push({ ms: pass * this.total + this.starts[b]! + tickToMs(tick, this.bpmOf(bar)), bar: k === 0 }));
     });
     this.clickPass = pass;
   }
@@ -195,7 +200,7 @@ export class Runner {
 
   begin(): void {
     const ctx = audio.ctx;
-    this.start = ctx.currentTime + START_DELAY_S + (this.countBeats * this.clickMs) / 1000;
+    this.start = ctx.currentTime + START_DELAY_S + this.countInMs / 1000;
     this.origin = audio.perfTimeOf(this.start);
     this.timer = window.setInterval(() => this.schedule(), INTERVAL_MS);
     this.schedule();
@@ -219,7 +224,7 @@ export class Runner {
 
   /** End early. Reports how long you played, whether you played at all and how the bars judged so far went. */
   stop(): { seconds: number; played: boolean; summary: LessonSummary } {
-    const seconds = Math.max(0, (this.position() + this.countBeats * this.clickMs) / 1000);
+    const seconds = Math.max(0, (this.position() + this.countInMs) / 1000);
     const played = this.hitCount > 0;
     this.halt();
     this.finished = true;
@@ -273,7 +278,8 @@ export class Runner {
     const pos = this.position();
     if (pos < 0) {
       // Without a count-in there is only the moment before the first bar, with nothing to count.
-      const count = this.countBeats ? Math.min(this.countBeats, Math.floor((pos + this.countBeats * this.clickMs) / this.clickMs) + 1) : null;
+      // The count is how many count-in clicks have sounded.
+      const count = this.countClicks.length ? Math.max(1, this.countClicks.filter((ms) => ms <= pos).length) : null;
       if (count !== this.state.count) {
         this.state.count = count;
         this.emit();
@@ -384,7 +390,7 @@ export class Runner {
     this.state.count = null;
     this.onFrame(this.index, null);
     this.emit();
-    this.onDone(this.summary((this.at(this.slot + 1) + this.countBeats * this.clickMs) / 1000));
+    this.onDone(this.summary((this.at(this.slot + 1) + this.countInMs) / 1000));
   }
 
   /** How it went so far, over every bar judged and every pass. */

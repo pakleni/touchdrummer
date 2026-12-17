@@ -1,4 +1,4 @@
-import { BAR, type Bar, type Dynamic, type Instrument, type Note, type Phrase, PPQ, sortNotes } from './music.ts';
+import { BAR, type Bar, type Dynamic, type Instrument, type Note, type Phrase, PPQ, SIXTEENTH, sortNotes } from './music.ts';
 import { fillSkill, tagBar } from './elements.ts';
 import { FILLS, GROOVES, RESOLVES } from './grooves.ts';
 
@@ -46,15 +46,14 @@ export function parsePhrase(spec: PhraseSpec): Phrase {
     });
   }
   if (spec.fillFrom !== undefined) bars[0]!.fillFrom = (spec.fillFrom - 1) * PPQ;
-  if (len !== BAR) {
-    for (const bar of bars) {
-      bar.len = len;
-      if (spec.time) bar.time = spec.time;
-    }
+  for (const bar of bars) {
+    if (len !== BAR) bar.len = len;
+    // A signature as long as 4/4, such as 2/2, still keeps its name.
+    if (spec.time) bar.time = spec.time;
   }
   bars.forEach((bar, i) => {
     // The hand that plays a flam or drag has left the cymbal for that stroke (and, for a drag, the sixteenth before it).
-    const left = new Set(bar.notes.filter((n) => n.grace).flatMap((n) => (n.grace === 2 ? [n.tick, n.tick - 3] : [n.tick])));
+    const left = new Set(bar.notes.filter((n) => n.grace).flatMap((n) => (n.grace === 2 ? [n.tick, n.tick - SIXTEENTH] : [n.tick])));
     bar.notes = bar.notes.filter((n) => !(left.has(n.tick) && (n.inst === 'hihat' || n.inst === 'openhat' || n.inst === 'ride')));
     sortNotes(bar.notes);
     tagBar(bar, { resolve: spec.fillFrom !== undefined && i === 1 ? fillSkill(bars[0]!.fillFrom!) : undefined });

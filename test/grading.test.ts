@@ -4,12 +4,14 @@ import { calibrate } from '../src/core/calibration.ts';
 import { LessonFlow } from '../src/core/flow.ts';
 import { tagBar } from '../src/core/elements.ts';
 import { parseNoteOn } from '../src/core/midimap.ts';
-import { type Bar, barMs, type Instrument, type Note, tickToMs } from '../src/core/music.ts';
+import { type Bar, barMs, type Instrument, type Note, PPQ, tickToMs } from '../src/core/music.ts';
 import { align, DEFAULT_GRADE, gradeBar, type Hit, takeBar, tally, usedHitIds } from '../src/core/scoring.ts';
 
-const BPM = 100; // 600 ms a beat, 50 ms a tick
-const note = (tick: number, inst: Instrument, dyn: Note['dyn'] = 'normal', els = ['x'], grace?: 1 | 2): Note => ({
-  tick,
+const BPM = 100; // 600 ms a beat
+/** The places in a bar below are counted in twelfths of a quarter note: 3 is a sixteenth, 12 a beat. */
+const at = (twelfths: number) => (twelfths * PPQ) / 12;
+const note = (place: number, inst: Instrument, dyn: Note['dyn'] = 'normal', els = ['x'], grace?: 1 | 2): Note => ({
+  tick: at(place),
   inst,
   dyn,
   els,
@@ -51,10 +53,10 @@ test('a hit further out than the window is a miss', () => {
 });
 
 test('a hit after the bar has ended does not count for the last stroke', () => {
-  const lateEnd = gradeBar(bar(note(45, 'kick')), [hit(tickToMs(45, 200) + 80, 'kick')], 200);
+  const lateEnd = gradeBar(bar(note(45, 'kick')), [hit(tickToMs(at(45), 200) + 80, 'kick')], 200);
   assert.equal(lateEnd.passed, false, 'the bar is already over');
-  assert.equal(gradeBar(bar(note(45, 'kick')), [hit(tickToMs(45, 200) + 20, 'kick')], 200).passed, true);
-  assert.ok(barMs(200) > tickToMs(45, 200));
+  assert.equal(gradeBar(bar(note(45, 'kick')), [hit(tickToMs(at(45), 200) + 20, 'kick')], 200).passed, true);
+  assert.ok(barMs(200) > tickToMs(at(45), 200));
 });
 
 test('a hit on the wrong pad is a miss, counted once', () => {
@@ -163,7 +165,7 @@ test('a bar counts once per element, and as a mistake if any of its strokes was 
 test('mistakes are counted by beat, so one slip in a busy bar is a quarter of it', () => {
   const ticks = [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45];
   const busy = bar(...ticks.map((t) => note(t, 'hihat', 'normal', ['hat16'])), note(0, 'kick', 'normal', ['kick13']));
-  const all = ticks.map((t) => hit(tickToMs(t, BPM), 'hihat'));
+  const all = ticks.map((t) => hit(tickToMs(at(t), BPM), 'hihat'));
   // Two hats lost in the first beat, and the only kick.
   const t = tally(gradeBar(busy, all.slice(2), BPM).results);
   assert.deepEqual([t['hat16']!.beats, t['hat16']!.errBeats, t['hat16']!.errBars], [4, 1, 1]);

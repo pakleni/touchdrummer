@@ -1,6 +1,6 @@
 import { barElements, ELEMENTS, fillSkill, handClashes, isPlayable, tagBar } from './elements.ts';
 import { PHRASES } from './library.ts';
-import { BAR, type Bar, type Dynamic, type Instrument, type Note, type Phrase, PPQ, sortNotes } from './music.ts';
+import { at16, BAR, type Bar, type Dynamic, EIGHTH, type Instrument, type Note, type Phrase, PPQ, SIXTEENTH, sortNotes, TRIPLET } from './music.ts';
 import { makeRng, pick, type Rng } from './rng.ts';
 import type { BarPick } from './scoring.ts';
 
@@ -36,9 +36,12 @@ class Builder {
 }
 
 type Time = 'hat8' | 'hat16' | 'ride' | 'crashride' | 'shuffle' | 'trip12';
-const AND_TICKS = [6, 18, 30, 42];
-const EA_TICKS = [3, 9, 15, 21, 27, 33, 39, 45];
-const BEAT_TICKS = [0, 12, 24, 36];
+const BEATS = [0, 1, 2, 3];
+const AND_TICKS = BEATS.map((b) => at16(b, 2));
+const EA_TICKS = BEATS.flatMap((b) => [at16(b, 1), at16(b, 3)]);
+const BEAT_TICKS = BEATS.map((b) => at16(b));
+/** The second and third notes of each beat's eighth-note triplet. */
+const TRIPLET_TICKS = BEATS.flatMap((b) => [b * PPQ + TRIPLET, b * PPQ + 2 * TRIPLET]);
 
 const some = <T>(rng: Rng, items: T[], count: number): T[] => {
   const pool = [...items];
@@ -58,9 +61,9 @@ const binary = (t: Time) => t !== 'shuffle' && t !== 'trip12';
 /** Where a single crash falls and the drum under it. The shares are percentages. */
 const CRASHES: { share: number; ticks: number[]; drum?: Instrument }[] = [
   { share: 55, ticks: [0], drum: 'kick' },
-  { share: 20, ticks: [24, 24, 12, 36, 30, 42], drum: 'kick' },
-  { share: 15, ticks: [12, 36], drum: 'snare' },
-  { share: 7, ticks: [0, 24] },
+  { share: 20, ticks: [at16(2), at16(2), at16(1), at16(3), at16(2, 2), at16(3, 2)], drum: 'kick' },
+  { share: 15, ticks: [at16(1), at16(3)], drum: 'snare' },
+  { share: 7, ticks: [0, at16(2)] },
   { share: 2, ticks: AND_TICKS },
   // Needs the snare on the "&" to be open; until then such a bar is turned down.
   { share: 1, ticks: AND_TICKS, drum: 'snare' },
@@ -111,7 +114,7 @@ const FEATURES: Feature[] = [
     fits: binary,
     apply: (b) => {
       // A run on the last beat with both hands; the cymbal makes way for it.
-      for (const t of [39, 42, 45]) b.add(t, 'snare');
+      for (const t of [at16(3, 1), at16(3, 2), at16(3, 3)]) b.add(t, 'snare');
     },
   },
   // Each tom is its own skill, and a bar only reaches for the toms already open.
@@ -126,11 +129,11 @@ const FEATURES: Feature[] = [
       element,
       fits: binary,
       apply: (b) => {
-        if (b.has(42, 'snare')) return;
-        b.remove(42, 'hihat', 'ride');
-        b.remove(45, 'hihat', 'ride');
-        b.add(42, first);
-        b.add(45, second);
+        if (b.has(at16(3, 2), 'snare')) return;
+        b.remove(at16(3, 2), 'hihat', 'ride');
+        b.remove(at16(3, 3), 'hihat', 'ride');
+        b.add(at16(3, 2), first);
+        b.add(at16(3, 3), second);
       },
     }),
   ),
@@ -149,19 +152,19 @@ const FEATURES: Feature[] = [
     fits: (t) => t === 'hat8' || t === 'hat16',
     apply: (b, time) => {
       // The snare moves from 2 and 4 to 3, and the hand that was on it goes back to the hat.
-      for (const t of [12, 36]) {
+      for (const t of [at16(1), at16(3)]) {
         b.remove(t, 'snare', 'kick');
         if (time === 'hat16') b.add(t, 'hihat');
       }
-      b.remove(24, 'kick');
-      b.add(24, 'snare');
+      b.remove(at16(2), 'kick');
+      b.add(at16(2), 'snare');
     },
   },
   {
     element: 'ghost',
     fits: () => true,
     apply: (b, time, rng) => {
-      const spots = time === 'shuffle' || time === 'trip12' ? [4, 8, 16, 20, 28, 32, 40, 44] : EA_TICKS;
+      const spots = time === 'shuffle' || time === 'trip12' ? TRIPLET_TICKS : EA_TICKS;
       const free = spots.filter((t) => !b.has(t, 'snare') && !b.has(t, 'kick'));
       some(rng, free, 1 + Math.floor(rng() * 3)).forEach((t) => b.add(t, 'snare', 'ghost'));
     },
@@ -171,9 +174,9 @@ const FEATURES: Feature[] = [
     fits: () => true,
     apply: (b, time, rng) => {
       const inst = cymbal(time);
-      const beats = some(rng, [0, 24], 1 + (rng() < 0.5 ? 1 : 0));
+      const beats = some(rng, [0, at16(2)], 1 + (rng() < 0.5 ? 1 : 0));
       for (const n of b.notes) if (n.inst === inst && beats.includes(n.tick)) n.dyn = 'accent';
-      if (!b.notes.some((n) => n.dyn === 'accent')) for (const n of b.notes) if (n.inst === 'snare' && n.tick === 12) n.dyn = 'accent';
+      if (!b.notes.some((n) => n.dyn === 'accent')) for (const n of b.notes) if (n.inst === 'snare' && n.tick === at16(1)) n.dyn = 'accent';
     },
   },
   {
@@ -181,17 +184,17 @@ const FEATURES: Feature[] = [
     // The foot is for riding: under a hat the hand keeps closed, it would chick against its own cymbal.
     fits: (t) => t === 'ride' || t === 'crashride',
     apply: (b, _t, rng) => {
-      for (const t of rng() < 0.5 ? [12, 36] : BEAT_TICKS) b.add(t, 'pedal');
+      for (const t of rng() < 0.5 ? [at16(1), at16(3)] : BEAT_TICKS) b.add(t, 'pedal');
     },
   },
   {
     element: 'dkick',
     fits: binary,
     apply: (b, _t, rng) => {
-      const start = some(rng, [0, 6, 18, 24, 30, 36], 1)[0]!;
-      if (b.has(start, 'kick') && b.has(start + 3, 'kick')) return;
+      const start = some(rng, [0, at16(0, 2), at16(1, 2), at16(2), at16(2, 2), at16(3)], 1)[0]!;
+      if (b.has(start, 'kick') && b.has(start + SIXTEENTH, 'kick')) return;
       b.add(start, 'kick');
-      b.add(start + 3, 'kick');
+      b.add(start + SIXTEENTH, 'kick');
     },
   },
   {
@@ -201,12 +204,12 @@ const FEATURES: Feature[] = [
       // Flams in one bar, drags in another. Flams are far more common, so they get three bars in four.
       const grace = rng() < 0.75 ? 1 : 2;
       for (const n of [...b.notes]) {
-        if (n.inst !== 'snare' || n.dyn !== 'normal' || (n.tick !== 12 && n.tick !== 36) || !(rng() < 0.6 || n.tick === 36)) continue;
+        if (n.inst !== 'snare' || n.dyn !== 'normal' || (n.tick !== at16(1) && n.tick !== at16(3)) || !(rng() < 0.6 || n.tick === at16(3))) continue;
         // The hand that flams isn't on the cymbal then, and a crash keeps the hand it has.
         if (b.has(n.tick, 'crash')) continue;
         n.grace = grace;
         b.remove(n.tick, 'hihat', 'openhat', 'ride');
-        if (grace === 2) b.remove(n.tick - 3, 'hihat', 'openhat', 'ride');
+        if (grace === 2) b.remove(n.tick - SIXTEENTH, 'hihat', 'openhat', 'ride');
       }
     },
   },
@@ -215,18 +218,18 @@ const FEATURES: Feature[] = [
 function skeleton(time: Time): Builder {
   const b = new Builder();
   const hat = cymbal(time);
-  if (time === 'hat8' || time === 'ride' || time === 'crashride') for (let t = 0; t < BAR; t += 6) b.add(t, hat);
-  if (time === 'hat16') for (let t = 0; t < BAR; t += 3) b.add(t, hat);
-  if (time === 'shuffle') for (let beat = 0; beat < 4; beat++) for (const o of [0, 8]) b.add(beat * PPQ + o, hat);
-  if (time === 'trip12') for (let t = 0; t < BAR; t += 4) b.add(t, hat);
+  if (time === 'hat8' || time === 'ride' || time === 'crashride') for (let t = 0; t < BAR; t += EIGHTH) b.add(t, hat);
+  if (time === 'hat16') for (let t = 0; t < BAR; t += SIXTEENTH) b.add(t, hat);
+  if (time === 'shuffle') for (let beat = 0; beat < 4; beat++) for (const o of [0, 2 * TRIPLET]) b.add(beat * PPQ + o, hat);
+  if (time === 'trip12') for (let t = 0; t < BAR; t += TRIPLET) b.add(t, hat);
   b.add(0, 'kick');
-  b.add(24, 'kick');
-  b.add(12, 'snare');
-  b.add(36, 'snare');
+  b.add(at16(2), 'kick');
+  b.add(at16(1), 'snare');
+  b.add(at16(3), 'snare');
   // With sixteenths the same hand plays the snare, so the hat leaves it a gap.
   if (time === 'hat16') {
-    b.remove(12, 'hihat');
-    b.remove(36, 'hihat');
+    b.remove(at16(1), 'hihat');
+    b.remove(at16(3), 'hihat');
   }
   return b;
 }
@@ -263,7 +266,7 @@ export function generateBar(rng: Rng, unlocked: Set<string>, target?: string, pl
 
     const b = skeleton(time);
     if (time !== 'hat16' && rng() < 0.2) {
-      for (const t of [12, 36]) b.add(t, 'kick');
+      for (const t of [at16(1), at16(3)]) b.add(t, 'kick');
     }
     const wanted = target && FEATURE_OF[target];
     const extra = FEATURES.filter((f) => unlocked.has(f.element) && f.fits(time) && f.element !== target);
@@ -278,13 +281,13 @@ export function generateBar(rng: Rng, unlocked: Set<string>, target?: string, pl
 }
 
 const FILL_CELLS = {
-  eighths: [0, 6],
-  sixteenths: [0, 3, 6, 9],
-  triplets: [0, 4, 8],
-  mixed: [0, 6, 9],
+  eighths: [0, EIGHTH],
+  sixteenths: [0, SIXTEENTH, 2 * SIXTEENTH, 3 * SIXTEENTH],
+  triplets: [0, TRIPLET, 2 * TRIPLET],
+  mixed: [0, 2 * SIXTEENTH, 3 * SIXTEENTH],
   // Broken-up sixteenths, with a gap before or after the middle stroke.
-  xx_x: [0, 3, 9],
-  _xxx: [3, 6, 9],
+  xx_x: [0, SIXTEENTH, 3 * SIXTEENTH],
+  _xxx: [SIXTEENTH, 2 * SIXTEENTH, 3 * SIXTEENTH],
 };
 const DRUMS: Instrument[] = ['snare', 'tom1', 'tom2', 'floor'];
 

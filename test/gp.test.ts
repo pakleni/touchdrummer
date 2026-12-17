@@ -33,7 +33,7 @@ interface Hit {
 }
 /** A beat: a value from the score's rhythms, and the drums struck on it (none is a rest). */
 interface Beat {
-  rhythm: 'Quarter' | 'Eighth' | '16th' | '32nd';
+  rhythm: 'Quarter' | 'Eighth' | '16th' | '32nd' | '64th';
   hits?: Hit[];
   grace?: boolean;
 }
@@ -50,7 +50,7 @@ interface Bar {
 
 /** A .gp file with one guitar track (empty) and one drum track holding these bars. */
 function gp(bars: Bar[], { title = 'Test song', tempo = '100 2', pickup = false } = {}): Uint8Array {
-  const rhythms = ['Quarter', 'Eighth', '16th', '32nd'];
+  const rhythms = ['Quarter', 'Eighth', '16th', '32nd', '64th'];
   const notes: string[] = [];
   const beats: string[] = [];
   const voices: string[] = [];
@@ -156,11 +156,16 @@ test('ghost notes, accents and grace notes are read as written, and tied notes a
   assert.deepEqual(JSON.parse(r.text).sections[0].bars[0], { snare: 'Xfg-', kick: '---x' });
 });
 
-test('a roll too fast to write is one stroke a step, not a run of flams', async () => {
-  const roll: Beat[] = Array.from({ length: 8 }, () => ({ rhythm: '32nd', hits: [{ art: 0 }] }));
-  const r = await convert(gp([{ voices: [[...roll, { rhythm: 'Quarter' }, { rhythm: 'Quarter' }, { rhythm: 'Quarter' }]] }]));
-  assert.deepEqual(JSON.parse(r.text).sections[0].bars[0], { snare: 'xxxx------------' });
-  assert.deepEqual(r.warnings, [{ code: 'rough', bars: 1 }]);
+test('a 32nd-note roll is written as 32nds, and one too fast to write is one stroke a step, not a run of flams', async () => {
+  const rest: Beat[] = [{ rhythm: 'Quarter' }, { rhythm: 'Quarter' }, { rhythm: 'Quarter' }];
+  const roll = (rhythm: Beat['rhythm'], n: number): Beat[] => Array.from({ length: n }, () => ({ rhythm, hits: [{ art: 0 }] }));
+  const thirtySeconds = await convert(gp([{ voices: [[...roll('32nd', 8), ...rest]] }]));
+  assert.deepEqual(JSON.parse(thirtySeconds.text).sections[0].bars[0], { snare: `${'x'.repeat(8)}${'-'.repeat(24)}` });
+  assert.deepEqual(thirtySeconds.warnings, []);
+  const sixtyFourths = await convert(gp([{ voices: [[...roll('64th', 16), ...rest]] }]));
+  // Each stroke goes to the nearest sixteenth, so the last 64th, closer to beat 2 than to the last sixteenth of beat 1, lands on 2.
+  assert.deepEqual(JSON.parse(sixtyFourths.text).sections[0].bars[0], { snare: 'xxxxx-----------' }, 'sixteenths, as the finest grid a loose bar is put on');
+  assert.deepEqual(sixtyFourths.warnings, [{ code: 'rough', bars: 1 }]);
 });
 
 test('a bar written as a simile mark plays the bar, or the two bars, before it', async () => {
