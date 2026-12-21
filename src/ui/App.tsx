@@ -5,6 +5,7 @@ import { chooseDevice, KEYBOARD, kitsInUse } from '../input/input.ts';
 import { AccountMenu } from './AccountMenu.tsx';
 import { NavIcon } from './icons.tsx';
 import { Practice } from './Practice.tsx';
+import { Rudiments } from './Rudiments.tsx';
 import { Settings } from './Settings.tsx';
 import { Songs } from './Songs.tsx';
 import { Stats } from './Stats.tsx';
@@ -14,6 +15,7 @@ import { useMidi } from './useMidi.ts';
 const PAGES = [
   ['practice', 'Practice'],
   ['songs', 'Songs'],
+  ['rudiments', 'Rudiments'],
   ['stats', 'Stats'],
   ['settings', 'Settings'],
 ] as const;
@@ -108,6 +110,7 @@ export function App() {
         {store.unsaved() && <p class="notice" role="alert">{t('Your browser could not save your progress. Export a copy from Settings so you do not lose it.')}</p>}
         {page === 'practice' && <Practice />}
         {page === 'songs' && <Songs />}
+        {page === 'rudiments' && <Rudiments />}
         {page === 'stats' && <Stats />}
         {page === 'settings' && <Settings />}
       </main>

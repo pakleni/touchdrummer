@@ -1,6 +1,6 @@
 import { type BarStatus, LessonFlow } from '../core/flow.ts';
 import { type Bar, barLen, type Phrase, PPQ, tickToMs } from '../core/music.ts';
-import { type BarPick, type BarTake, type RawHit, type GradeOptions, gradeBar, type Hit, type Result, takeBar, type Tally, tally, usedHitIds } from '../core/scoring.ts';
+import { type BarGrade, type BarPick, type BarTake, type RawHit, type GradeOptions, gradeBar, type Hit, type Result, takeBar, type Tally, tally, usedHitIds } from '../core/scoring.ts';
 import { GRACE_GAP_MS } from '../core/scoring.ts';
 import { dropped as padDropped, hits as padHits } from '../input/input.ts';
 import { audio } from './engine.ts';
@@ -20,6 +20,8 @@ export interface RunnerConfig {
   /** Go round again after the last bar, with no gap and no new count-in, until `loop` is turned off. Can be changed while running. */
   loop?: boolean;
   grade: GradeOptions;
+  /** The timing tolerance at a tempo, in quarter notes a minute, for a run whose tempo can change. */
+  toleranceAt?: (bpm: number) => number;
   latencyMs: number;
 }
 
@@ -40,6 +42,8 @@ export interface RunnerState {
   /** Hits no stroke asked for, per bar. */
   extras: Record<number, Hit[]>;
   failedAttempts: number;
+  /** How fast the pass being played goes, as a multiple of the tempo the run started at. */
+  speed: number;
 }
 
 export interface LessonSummary {
@@ -86,6 +90,8 @@ export class Runner {
   /** Called every frame with the bar being played and how far through it we are, in ticks. */
   onFrame: (bar: number, tick: number | null) => void = () => {};
   onDone: (summary: LessonSummary) => void = () => {};
+  /** Called with each bar as it is judged, and the tempo it was played at, in quarter notes a minute. */
+  onBar: (grade: BarGrade, bpm: number) => void = () => {};
 
   private cfg: RunnerConfig;
   private flow: LessonFlow;
@@ -126,13 +132,19 @@ export class Runner {
   private barClean: number[];
   /** Whether to go round again; the person can change it while playing. */
   loop: boolean;
-  /** How long one pass is, in ms, and how many passes of clicks have been written out. */
+  /** How long one pass is at the starting tempo, in ms, and how many passes of clicks have been written out. */
   private total = 0;
   private clickPass = 0;
+  /** How much longer each pass takes than at the starting tempo, set once the pass is first needed, and where each pass starts. */
+  private stretch: number[] = [];
+  private passAt: number[] = [0];
+  /** The tempo passes not yet set will take, in quarter notes a minute; the person can change it while playing. */
+  tempo: number;
 
   constructor(cfg: RunnerConfig) {
     this.cfg = cfg;
     this.loop = cfg.loop === true && !cfg.demo;
+    this.tempo = cfg.bpm;
     this.flow = new LessonFlow(cfg.units);
     this.barPlays = this.flow.bars.map(() => 0);
     this.barClean = this.flow.bars.map(() => 0);
@@ -154,6 +166,7 @@ export class Runner {
       results: {},
       extras: {},
       failedAttempts: 0,
+      speed: 1,
     };
   }
 
@@ -168,10 +181,38 @@ export class Runner {
     return Array.from({ length: Math.ceil(barLen(bar) / PPQ) }, (_, k) => k * PPQ);
   }
 
+  /** How much longer a pass takes than at the starting tempo. The first time it is asked, it takes the tempo set then. */
+  private stretchOf(pass: number): number {
+    while (this.stretch.length <= pass) this.stretch.push(this.cfg.bpm / this.tempo);
+    return this.stretch[pass]!;
+  }
+
+  /** Where a pass starts, in ms from the first bar's start. */
+  private passStart(pass: number): number {
+    while (this.passAt.length <= pass) {
+      const p = this.passAt.length - 1;
+      this.passAt.push(this.passAt[p]! + this.total * this.stretchOf(p));
+    }
+    return this.passAt[pass]!;
+  }
+
+  /** The tempo a slot's bar is played at, in quarter notes a minute. */
+  private bpmAt(slot: number): number {
+    const n = this.flow.bars.length;
+    return this.bpmOf(this.flow.bars[slot % n]!) / this.stretchOf(Math.floor(slot / n));
+  }
+
+  /** How a bar is graded at the tempo it is played at. */
+  private gradeAt(slot: number): GradeOptions {
+    return this.cfg.toleranceAt ? { ...this.cfg.grade, toleranceMs: this.cfg.toleranceAt(this.cfg.bpm / this.stretchOf(Math.floor(slot / this.flow.bars.length))) } : this.cfg.grade;
+  }
+
   /** The clicks of one pass round the bars. */
   private addClicks(pass: number) {
+    const from = this.passStart(pass);
+    const k = this.stretchOf(pass);
     this.flow.bars.forEach((bar, b) => {
-      this.clicksOf(bar).forEach((tick, k) => this.clicks.push({ ms: pass * this.total + this.starts[b]! + tickToMs(tick, this.bpmOf(bar)), bar: k === 0 }));
+      this.clicksOf(bar).forEach((tick, c) => this.clicks.push({ ms: from + (this.starts[b]! + tickToMs(tick, this.bpmOf(bar))) * k, bar: c === 0 }));
     });
     this.clickPass = pass;
   }
@@ -179,7 +220,8 @@ export class Runner {
   /** Where a slot begins, in ms from the first bar's start. Slots go on counting through the passes. */
   private at(slot: number): number {
     const n = this.flow.bars.length;
-    return Math.floor(slot / n) * this.total + this.starts[slot % n]!;
+    const pass = Math.floor(slot / n);
+    return this.passStart(pass) + this.starts[slot % n]! * this.stretchOf(pass);
   }
 
   private slotMs(slot: number): number {
@@ -261,7 +303,7 @@ export class Runner {
       const spb = 60 / this.bpmOf(bar);
       for (const n of bar.notes) {
         const when = t + (n.tick / PPQ) * spb;
-        for (let g = 1; g <= (n.grace ?? 0); g++) this.queued.push(audio.drum(n.inst, when - ((n.grace! - g + 1) * GRACE_GAP_MS) / 1000, 'normal'));
+        for (let g = 1; g <= (n.grace ?? 0); g++) this.queued.push(audio.drum(n.graceInst ?? n.inst, when - ((n.grace! - g + 1) * GRACE_GAP_MS) / 1000, 'normal'));
         this.queued.push(audio.drum(n.inst, Math.max(when, ctx.currentTime), n.dyn));
       }
       this.demoSlot++;
@@ -298,7 +340,7 @@ export class Runner {
         this.dirty = false;
         this.scoredAt = now;
         const bar = this.flow.bars[this.index]!;
-        const grade = gradeBar(bar, this.relative(this.slot), this.bpmOf(bar), this.cfg.grade, pos - this.cfg.latencyMs - this.at(this.slot));
+        const grade = gradeBar(bar, this.relative(this.slot), this.bpmAt(this.slot), this.gradeAt(this.slot), pos - this.cfg.latencyMs - this.at(this.slot));
         this.state.results[this.index] = grade.results;
         this.state.extras[this.index] = grade.extras;
         this.emit();
@@ -329,8 +371,9 @@ export class Runner {
     const bar = this.flow.bars[this.index]!;
     let passed = true;
     if (!this.cfg.demo) {
-      const grade = gradeBar(bar, this.relative(this.slot), this.bpmOf(bar), this.cfg.grade);
+      const grade = gradeBar(bar, this.relative(this.slot), this.bpmAt(this.slot), this.gradeAt(this.slot));
       passed = grade.passed;
+      this.onBar(grade, this.bpmAt(this.slot));
       // A hit this bar used, even as a wrong pad, is not for the next bar to count again.
       for (const id of usedHitIds(grade.results)) this.claimed.add(id);
       for (const r of grade.results) {
@@ -380,6 +423,7 @@ export class Runner {
     delete this.state.extras[this.index];
     this.state.pointer = this.index;
     this.slot++;
+    this.state.speed = 1 / this.stretchOf(Math.floor(this.slot / this.flow.bars.length));
     this.emit();
   }
 

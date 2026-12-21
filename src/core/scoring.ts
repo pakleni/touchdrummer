@@ -24,6 +24,8 @@ export const DEFAULT_GRADE: GradeOptions = { toleranceMs: 50, ghostMax: 60, acce
 export interface Expected {
   note: Note;
   grace: boolean;
+  /** The pad it is played on: the note's, or for a grace note in a rudiment, the other hand's. */
+  inst: Instrument;
   /** When it should sound, ms from the start of the bar. */
   time: number;
   els: string[];
@@ -55,9 +57,9 @@ export function expand(bar: Bar, bpm: number): Expected[] {
   for (const note of bar.notes) {
     const time = tickToMs(note.tick, bpm);
     for (let g = 1; g <= (note.grace ?? 0); g++) {
-      out.push({ note, grace: true, time: time - (note.grace! - g + 1) * GRACE_GAP_MS, els: ['grace'] });
+      out.push({ note, grace: true, inst: note.graceInst ?? note.inst, time: time - (note.grace! - g + 1) * GRACE_GAP_MS, els: ['grace'] });
     }
-    out.push({ note, grace: false, time, els: note.els });
+    out.push({ note, grace: false, inst: note.inst, time, els: note.els });
   }
   return out.sort((a, b) => a.time - b.time);
 }
@@ -134,8 +136,8 @@ export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = D
   const used = new Set<Hit>();
   const late = new Map<Result, number>();
 
-  for (const inst of new Set(expected.map((e) => pad(e.note.inst)))) {
-    const mine = results.filter((r) => pad(r.exp.note.inst) === inst);
+  for (const inst of new Set(expected.map((e) => pad(e.inst)))) {
+    const mine = results.filter((r) => pad(r.exp.inst) === inst);
     const played = sorted.filter((h) => pad(h.inst) === inst);
     const times = mine.map((r) => r.exp.time);
     const window = windows(times);
@@ -187,7 +189,7 @@ export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = D
   // the barline it is most likely the next bar's first stroke played early, so it is left to that bar,
   // which counts it as an extra, if it matches none of its strokes, from that far before its start.
   const extras = sorted.filter(
-    (h) => !used.has(h) && h.time >= -MAX_WINDOW_MS && h.time < end - MAX_WINDOW_MS && h.time <= now && (pedalWritten || h.inst !== 'pedal'),
+    (h) => !used.has(h) && h.time >= -MAX_WINDOW_MS && h.time < end - MAX_WINDOW_MS && h.time <= now && (pedalWritten || h.inst !== 'pedal') && !bounce(expected, h, pad),
   );
   const pending = results.some((r) => r.grade === 'pending');
   if (skipped.size) results = results.filter((r) => !skipped.has(r));
@@ -197,6 +199,16 @@ export function gradeBar(bar: Bar, hits: Hit[], bpm: number, o: GradeOptions = D
     passed: !pending && !extras.length && results.every((r) => r.grade === 'good' || r.grade === 'off'),
     complete: !pending,
   };
+}
+
+/**
+ * A hit that is one of a buzz stroke's bounces: on the pad of a buzz stroke, after it and before the next stroke on that
+ * pad. Before a pad's first stroke, it is the bounces of the bar before, when the bar ends on a buzz on that pad.
+ */
+function bounce(expected: Expected[], h: Hit, pad: (i: Instrument) => Instrument): boolean {
+  const mine = expected.filter((e) => !e.grace && pad(e.inst) === pad(h.inst));
+  const before = mine.findLast((e) => e.time <= h.time) ?? mine.at(-1);
+  return before?.note.buzz === true;
 }
 
 export interface Tally {
@@ -304,7 +316,7 @@ export interface Recording {
 export function takeBar({ source }: Bar, { results, extras }: Pick<BarGrade, 'results' | 'extras'>): BarTake {
   const strokes = results.map((r): StrokeTake => {
     const mark = r.exp.grace ? 'grace' : r.grade === 'wrong' ? 'wrong' : r.dynamicOk === false ? 'strength' : undefined;
-    const stroke: StrokeTake = [(r.exp.note.tick * TAKE_PPQ) / PPQ, r.exp.note.inst, r.exp.els, r.hit ? Math.round(r.hit.time - r.exp.time) : null, r.hit?.velocity ?? null];
+    const stroke: StrokeTake = [(r.exp.note.tick * TAKE_PPQ) / PPQ, r.exp.inst, r.exp.els, r.hit ? Math.round(r.hit.time - r.exp.time) : null, r.hit?.velocity ?? null];
     if (mark) stroke.push(mark);
     if (r.stray) stroke.push([r.stray.inst, Math.round(r.stray.time - r.exp.time), r.stray.velocity]);
     return stroke;

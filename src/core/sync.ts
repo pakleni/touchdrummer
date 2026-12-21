@@ -89,7 +89,7 @@ export function canonical(value: unknown): string {
 }
 
 /** Whether nothing has been practised here yet. */
-export const isBlank = (p: Progress, songs: readonly unknown[] = []): boolean => songs.length === 0 && p.lessons === 0 && p.history.length === 0 && Object.keys(p.days).length === 0 && Object.keys(p.elements).length === 0;
+export const isBlank = (p: Progress, songs: readonly unknown[] = []): boolean => songs.length === 0 && p.lessons === 0 && p.history.length === 0 && Object.keys(p.days).length === 0 && Object.keys(p.elements).length === 0 && Object.keys(p.rudiments ?? {}).length === 0;
 
 export interface Meta {
   version: number;

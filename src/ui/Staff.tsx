@@ -43,6 +43,8 @@ const ROW_H = 118;
 const STAVE_Y = 20;
 /** Extra room above each line for the names of parts, when there are any. */
 const LABEL_GAP = 16;
+/** Extra room below each line for the sticking, when the bars have it. */
+const HAND_H = 22;
 const CLEF_W = 72;
 /** The narrowest a bar is drawn, so a very short one (1/16, 7/32) still has room for its signature and notes. */
 const MIN_BAR_W = 110;
@@ -61,9 +63,11 @@ interface Geometry {
   scale: number;
   /** `len` is the bar's length in ticks and `beat` the ticks between beats. */
   bars: { index: number; x: number; w: number; row: number; len: number; clicks: number[]; pulse: number; anchors: { tick: number; x: number }[] }[];
-  markers: { key: string; x: number; y: number }[];
+  markers: { key: string; x: number; y: number; row: number; hand?: 'R' | 'L'; buzz?: boolean; stem: number }[];
   /** Extra height above each line, for part names. */
   gap: number;
+  /** The height of a line, the sticking under it included. */
+  rowH: number;
 }
 
 let loading: Promise<VF> | null = null;
@@ -73,7 +77,7 @@ const loadVexFlow = () =>
     return vf;
   }));
 
-function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[], pixels: number, perRow: number, gap: number): Geometry {
+function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[], pixels: number, perRow: number, gap: number, rowH: number): Geometry {
   const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, Dot, Articulation, Annotation, Parenthesis, ModifierPosition, GraceNote, GraceNoteGroup } = vf;
   host.replaceChildren();
   const ink = getComputedStyle(host).getPropertyValue('--notation').trim() || '#191919';
@@ -95,14 +99,14 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
     count++;
     ticks += len;
   }
-  const height = ((rows.at(-1) ?? 0) + 1) * (ROW_H + gap);
+  const height = ((rows.at(-1) ?? 0) + 1) * (rowH + gap);
   renderer.resize(width, height);
   const context = renderer.getContext();
   context.setFillStyle(ink);
   context.setStrokeStyle(ink);
 
   const barW = (width - 20 - CLEF_W) / perRow;
-  const geometry: Geometry = { width, height, scale, bars: [], markers: [], gap };
+  const geometry: Geometry = { width, height, scale, bars: [], markers: [], gap, rowH };
 
   // A bar is as wide as it is long, so the playhead keeps one speed across a short bar. A full line of equal bars
   // splits evenly; a line that isn't full borrows the scale of the one before it.
@@ -142,7 +146,7 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
     const col = k > 0 && rows[k - 1] === row ? 1 : 0;
     const w = ws[k]!;
     const x = xs[k]!;
-    const stave = new Stave(x, row * (ROW_H + gap) + gap + STAVE_Y, w);
+    const stave = new Stave(x, row * (rowH + gap) + gap + STAVE_Y, w);
     if (col === 0) stave.addClef('percussion');
     const sig = parseTime(bar.time ?? '4/4')!;
     // The signature is written first, and again wherever it changes.
@@ -177,7 +181,8 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
             staveNote.addModifier(new Parenthesis(ModifierPosition.RIGHT), i);
           }
           if (n.grace) {
-            const graces = Array.from({ length: n.grace }, () => new GraceNote({ keys: [KEYS[n.inst]], duration: n.grace === 1 ? '8' : '16', slash: n.grace === 1 }));
+            // In a rudiment the other hand plays them, on its own pad.
+            const graces = Array.from({ length: n.grace }, () => new GraceNote({ keys: [KEYS[n.graceInst ?? n.inst]], duration: n.grace === 1 ? '8' : '16', slash: n.grace === 1 }));
             const group = new GraceNoteGroup(graces, true);
             if (n.grace === 2) group.beamNotes();
             staveNote.addModifier(group, i);
@@ -218,7 +223,9 @@ function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[]
     if (anchors[0]?.tick !== 0) anchors.unshift({ tick: 0, x: stave.getNoteStartX() });
     for (const { note, chord } of placed) {
       const ys = note.getYs();
-      chord.forEach((n, i) => geometry.markers.push({ key: `${index}:${n.tick}:${n.inst}`, x: note.getAbsoluteX() + 5, y: ys[i]! }));
+      // Where the stem ends, at the beam: a buzz mark goes halfway up it.
+      const stem = Math.min(...ys) - note.getStemLength();
+      chord.forEach((n, i) => geometry.markers.push({ key: `${index}:${n.tick}:${n.inst}`, x: note.getAbsoluteX() + 5, y: ys[i]!, row, hand: n.hand, buzz: n.buzz, stem }));
     }
     geometry.bars.push({ index, x, w, row, len: sig.len, clicks: sig.clicks, pulse: sig.pulse, anchors });
   });
@@ -272,6 +279,8 @@ export interface StaffProps {
   reveal?: { current: ((bar: number) => void) | null };
   /** Songs: scroll to keep the bar being played in view. */
   follow?: boolean;
+  /** Rudiments: one bar to a line at every width, so a single bar fills the staff. */
+  wide?: boolean;
 }
 
 /**
@@ -289,7 +298,7 @@ function tempoMark(bars: Bar[], i: number, speed: number): { note: string; bpm: 
 }
 
 /** The whole lesson, four bars to a line on a wide screen. A phone shows the bar being played and the three after it. */
-export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100, playing, playhead, selection, onPick, labels, reveal, follow }: StaffProps) {
+export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100, playing, playhead, selection, onPick, labels, reveal, follow, wide }: StaffProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const line = useRef<SVGLineElement>(null);
@@ -299,7 +308,8 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
   const [width, setWidth] = useState(0);
   const [theme, setTheme] = useState(0);
   const [error, setError] = useState('');
-  const perRow = !width || width >= FULL_PX ? 4 : width >= WIDE_PX ? 2 : 1;
+  const perRow = wide ? 1 : !width || width >= FULL_PX ? 4 : width >= WIDE_PX ? 2 : 1;
+  const rowH = ROW_H + (bars.some((b) => b.notes.some((n) => n.hand)) ? HAND_H : 0);
   // Every bar of the lesson, however long. On a phone, one bar to a line, only the next four.
   const count = perRow === 1 ? 4 : bars.length;
   const first = Math.max(0, Math.min(Math.floor(pointer / perRow) * perRow, bars.length - count));
@@ -331,7 +341,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
     loadVexFlow()
       .then((vf) => {
         if (cancelled || !host.current) return;
-        const g = draw(vf, host.current, shown, width, perRow, labels ? LABEL_GAP : 0);
+        const g = draw(vf, host.current, shown, width, perRow, labels ? LABEL_GAP : 0, rowH);
         geometry.current = g;
         setLayout(g);
         setError('');
@@ -353,7 +363,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
       const g = geometry.current;
       const b = g?.bars.find((x) => x.index === bar);
       if (!g || !b || !host.current) return;
-      const top = host.current.getBoundingClientRect().top + window.scrollY + (b.row * (ROW_H + g.gap) + g.gap + STAVE_Y) * g.scale;
+      const top = host.current.getBoundingClientRect().top + window.scrollY + (b.row * (g.rowH + g.gap) + g.gap + STAVE_Y) * g.scale;
       const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
       window.scrollTo({ top: Math.max(0, top - window.innerHeight * 0.3), behavior: calm ? 'auto' : 'smooth' });
       followed.current = b.row;
@@ -378,7 +388,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
       }
       if (follow && b.row !== followed.current) reveal?.current?.(bar);
       const x = xAt(b.anchors, tick);
-      const top = b.row * (ROW_H + g.gap) + g.gap + STAVE_Y;
+      const top = b.row * (g.rowH + g.gap) + g.gap + STAVE_Y;
       el.style.display = '';
       el.setAttribute('x1', String(x));
       el.setAttribute('x2', String(x));
@@ -408,14 +418,14 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
   return (
     <div class="staff" ref={wrap} data-testid="staff">
       {error && <p class="notice">{error}</p>}
-      <div class="staff-inner" style={{ height: layout ? layout.height * layout.scale : Math.ceil(count / perRow) * (ROW_H + (labels ? LABEL_GAP : 0)) * scaleFor(perRow) }}>
+      <div class="staff-inner" style={{ height: layout ? layout.height * layout.scale : Math.ceil(count / perRow) * (rowH + (labels ? LABEL_GAP : 0)) * scaleFor(perRow) }}>
         <div ref={host} />
         {layout && (
           <svg class="staff-overlay" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width * layout.scale} height={layout.height * layout.scale} aria-hidden="true">
             {layout.bars.map((b) => {
               const current = playing && b.index === pointer;
               const s = status[b.index];
-              const rowY = b.row * (ROW_H + layout.gap);
+              const rowY = b.row * (layout.rowH + layout.gap);
               const top = rowY + layout.gap + STAVE_Y;
               const picked = selection && b.index >= selection[0] && b.index <= selection[1];
               const mark = tempoMark(bars, b.index, speed);
@@ -446,6 +456,22 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
                 </g>
               );
             })}
+            {/* A buzz stroke is written with a z across its stem (the music font's buzz roll mark). */}
+            {layout.markers.map((m) =>
+              m.buzz ? (
+                <text key={`z${m.key}`} class="buzz" x={m.x + 6} y={(m.y + m.stem) / 2 + 3} text-anchor="middle">
+                  {'\uE22A'}
+                </text>
+              ) : null,
+            )}
+            {/* The sticking, under the staff: which hand plays each stroke. */}
+            {layout.markers.map((m) =>
+              m.hand ? (
+                <text key={`h${m.key}`} class={`hand hand-${m.hand}`} x={m.x} y={m.row * (layout.rowH + layout.gap) + layout.gap + STAVE_Y + 40 + 40 + 24} text-anchor="middle">
+                  {m.hand}
+                </text>
+              ) : null,
+            )}
             {layout.markers.map((m) => {
               const r = byKey.get(m.key);
               if (!r || r.grade === 'pending') return null;
@@ -454,7 +480,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
             {layout.bars.flatMap((b) =>
               (extras[b.index] ?? []).map((h) => {
                 const x = xAt(b.anchors, (h.time / barMs(((bars[b.index]?.bpm ?? bpm) * speed) / 100, b.len)) * b.len);
-                const y = b.row * (ROW_H + layout.gap) + layout.gap + padY(h.inst);
+                const y = b.row * (layout.rowH + layout.gap) + layout.gap + padY(h.inst);
                 return <path key={`x${b.index}:${h.id ?? h.time}`} class="mark extra" d={`M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`} />;
               }),
             )}
@@ -467,7 +493,7 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
         {bars.map((bar, i) => (
           <li key={i} data-bar={i}>
             {bar.notes.map((n) => (
-              <span key={`${n.tick}${n.inst}`} data-tick={n.tick} data-inst={n.inst} data-dyn={n.dyn} data-grace={n.grace ?? 0} />
+              <span key={`${n.tick}${n.inst}`} data-tick={n.tick} data-inst={n.inst} data-dyn={n.dyn} data-grace={n.grace ?? 0} data-grace-inst={n.graceInst} />
             ))}
           </li>
         ))}
