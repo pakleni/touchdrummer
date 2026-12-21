@@ -115,6 +115,13 @@ const NAV: Record<string, JSX.Element> = {
       <circle cx="16.5" cy="16" r="2.5" />
     </>
   ),
+  // A pair of crossed sticks over a practice pad.
+  rudiments: (
+    <>
+      <ellipse cx="12" cy="17" rx="8" ry="2.6" />
+      <path d="M5 3.5l9.5 11M19 3.5l-9.5 11" />
+    </>
+  ),
   settings: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" />,
   sun: (
     <>

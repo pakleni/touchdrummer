@@ -41,6 +41,12 @@ export interface Note {
   els: string[];
   /** Number of grace notes played just before it: 1 is a flam, 2 a drag. */
   grace?: 1 | 2;
+  /** Rudiments: the pad the grace notes are played on, when the other hand plays them on its own pad. */
+  graceInst?: Instrument;
+  /** Rudiments: the hand that plays the stroke. */
+  hand?: 'R' | 'L';
+  /** Rudiments: a buzz stroke, pressed into the head so it bounces. Any bounces after it on the same pad are not extra hits. */
+  buzz?: boolean;
   /** Songs: a stroke two hands and two feet can't reach with the rest of the bar. Missing it is not a mistake. */
   optional?: boolean;
 }

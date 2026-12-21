@@ -884,6 +884,62 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
   });
 
 
+// A rudiment looped on two pads: played cleanly it keeps its tempo as the best, and the flams' grace notes come from the other pad.
+  scenario('rudiments', async () => {
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await page.goto(url + '#rudiments');
+    await page.getByRole('button', { name: /Flam Tap$/ }).first().click();
+    await page.getByRole('heading', { name: 'Flam Tap' }).waitFor();
+    await page.getByTestId('staff').locator('svg').first().waitFor();
+    const notes = await page.locator('[data-testid="plan"] li span').evaluateAll((spans) =>
+      spans.map((s) => ({ tick: +s.dataset.tick, inst: s.dataset.inst, dyn: s.dataset.dyn, grace: +s.dataset.grace, graceInst: s.dataset.graceInst })),
+    );
+    assert.equal(notes.length, 16);
+    assert.ok(notes.every((n) => (n.grace ? n.graceInst && n.graceInst !== n.inst : true)), 'every flam is graced from the other pad');
+    const bpm = 70;
+    const passes = 6;
+    await page.evaluate(() => (window.__waiting = true));
+    await page.getByRole('button', { name: 'Start' }).click();
+    await page.waitForFunction(() => window.__first && !window.__waiting);
+    await page.waitForFunction((lead) => {
+      const { when, ctx } = window.__first;
+      const stamp = ctx.getOutputTimestamp();
+      const exact = stamp.performanceTime + (when - stamp.contextTime) * 1000;
+      const rough = performance.now() + (when - ctx.currentTime + (ctx.outputLatency || 0)) * 1000;
+      return ctx.currentTime >= when + lead && stamp.performanceTime > 0 && Math.abs(exact - rough) < 100;
+    }, (2.5 * 60) / bpm);
+    await page.evaluate(
+      ({ notes, bpm, passes, PAD, PPQ }) => {
+        const { when, ctx } = window.__first;
+        const stamp = ctx.getOutputTimestamp();
+        const beat = 60000 / bpm;
+        const origin = stamp.performanceTime + (when - stamp.contextTime) * 1000 + 4 * beat;
+        for (let pass = 0; pass < passes; pass++) {
+          for (const n of notes) {
+            const at = origin + pass * 4 * beat + (n.tick / PPQ) * beat;
+            const hits = [...Array.from({ length: n.grace }, (_, g) => [n.graceInst, at - 35 * (n.grace - g), 40]), [n.inst, at, n.dyn === 'accent' ? 115 : 80]];
+            for (const [inst, due, velocity] of hits) setTimeout(() => window.__send(PAD[inst], velocity, due), Math.max(0, due - performance.now()));
+          }
+        }
+        window.__first = null;
+      },
+      { notes, bpm, passes, PAD, PPQ },
+    );
+    await page.getByText('New best: 70 BPM').waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(((passes - 4) * 4 * 60000) / bpm);
+    await page.screenshot({ path: SHOTS + '30-rudiment.png', fullPage: true });
+    assert.equal((await saved(page)).progress.rudiments['flam-tap'], 70);
+    const clean = await page.locator('.rud-readout div').first().locator('dd').textContent();
+    assert.match(clean, /^[56] \/ [56]$/);
+    await page.getByRole('button', { name: 'Stop (Esc)' }).click();
+    assert.ok(Object.values((await saved(page)).progress.days)[0] > 20, 'the time played counts towards the day');
+    await page.getByRole('button', { name: /Flam Tap\s*70$/ }).waitFor();
+    step('a rudiment loops on two pads, its flams graced from the other pad, and its clean tempo is kept');
+  });
+
+
 try {
   // The slowest scenario starts first, and the rest take whichever worker is free.
   const queue = [...scenarios];

@@ -91,6 +91,8 @@ export interface Progress {
   days: Record<string, number>;
   /** Lessons ever finished. The history keeps only the latest, so this is the true count. */
   lessons: number;
+  /** The fastest tempo each rudiment has been played cleanly at, in quarter notes a minute. */
+  rudiments: Record<string, number>;
 }
 
 export const newProgress = (): Progress => ({
@@ -101,6 +103,7 @@ export const newProgress = (): Progress => ({
   history: [],
   days: {},
   lessons: 0,
+  rudiments: {},
 });
 
 export type ElementState = 'locked' | 'unlocked' | 'mastered';
@@ -395,7 +398,14 @@ export function completeProgress(p: Progress & { daily?: { date?: string; second
     // Today's total also counted lessons stopped early, which the history doesn't hold.
     if (daily?.date && Number.isFinite(daily.seconds)) days[daily.date] = Math.max(days[daily.date] ?? 0, daily.seconds!);
   }
-  return { ...rest, days, lessons: rest.lessons ?? rest.history.length };
+  const rudiments = Object.fromEntries(Object.entries(rest.rudiments ?? {}).filter(([, bpm]) => Number.isFinite(bpm) && bpm > 0));
+  return { ...rest, days, lessons: rest.lessons ?? rest.history.length, rudiments };
+}
+
+/** Keep a rudiment's tempo if it is the fastest it has been played cleanly at. */
+export function recordRudiment(p: Progress, id: string, bpm: number): Progress {
+  if ((p.rudiments[id] ?? 0) >= bpm) return p;
+  return { ...p, rudiments: { ...p.rudiments, [id]: bpm } };
 }
 
 /** Skills that have been renamed or split, as they were called in older saves, and what they are now. */
