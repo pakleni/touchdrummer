@@ -846,6 +846,42 @@ li.set-row[aria-current='true'] { border-inline-start-color: var(--ink); backgro
   .setlist-head { grid-template-columns: minmax(0, 1fr); }
   .setlist-figures .figure:first-child { padding-inline-start: 0; border-inline-start: 0; }
 }
+/* The songs page before there are songs: the way to bring one in, a demo groove to try, and what the page is for. */
+.songs-start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: stretch; }
+@container (min-width: 880px) { .songs-start { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); } }
+.song-start { display: flex; flex-direction: column; gap: 0.55rem; }
+.song-start h2 { margin: 0; font-size: 2rem; font-weight: 760; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1.1; }
+.song-start-lead { max-width: 40rem; margin: 0 0 0.5rem; color: var(--muted); }
+.song-start .song-drop { flex: 1; justify-content: center; gap: 0.7rem; padding: 2rem 1rem; border-color: var(--border-strong); }
+.song-start .song-drop > .nav-icon { width: 2rem; height: 2rem; color: var(--muted); }
+.song-start .song-drop-lead { font-size: 1.05rem; font-weight: 700; }
+.format-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin: 0; }
+.format-tags span { padding: 0.1rem 0.5rem; border: 1px solid var(--edge); border-radius: var(--radius-s); font-size: 0.78rem; font-weight: 650; }
+.demo-card { display: flex; flex-direction: column; gap: 0.75rem; }
+.demo-name h3 { margin: 0 0 0.3rem; font-size: 1.25rem; font-weight: 720; letter-spacing: -0.01em; }
+.demo-figures { display: flex; margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--gridline); }
+.demo-figures .figure:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.demo-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; }
+.demo-actions button { display: inline-flex; align-items: center; gap: 0.45rem; }
+.demo-actions .nav-icon { width: 0.95rem; height: 0.95rem; }
+.song-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border: 1px solid var(--edge); border-radius: var(--radius-l); background: var(--surface); }
+.song-steps li { display: flex; gap: 0.9rem; padding: 1.1rem 1.25rem; border-inline-start: 1px solid var(--border); }
+.song-steps li:first-child { border-inline-start: 0; }
+.song-step-no { color: var(--muted); font-size: 2.4rem; font-weight: 780; font-stretch: 75%; letter-spacing: -0.02em; line-height: 1; }
+.song-step-text { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.song-step-text strong { font-size: 1rem; }
+.song-step-text > span:last-child { color: var(--muted); font-size: 0.88rem; }
+@container (max-width: 760px) {
+  .song-steps { grid-template-columns: minmax(0, 1fr); }
+  .song-steps li { border-inline-start: 0; border-top: 1px solid var(--border); }
+  .song-steps li:first-child { border-top: 0; }
+  .song-start h2 { font-size: 1.6rem; }
+}
+.setlists-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
+.setlists-empty h2 { margin: 0 0 0.2rem; font-size: 1.15rem; }
+.setlists-empty p { margin: 0; color: var(--muted); }
+.songs-note { margin: 0; color: var(--muted); font-size: 0.85rem; text-align: center; }
+.player-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.35rem 0 0; }
 /* The library as a rack: one grid for the heads and every row, so the columns line up. */
 .song-library { container-type: inline-size; }
 .song-library .song-head { gap: 0.5rem 0.9rem; }

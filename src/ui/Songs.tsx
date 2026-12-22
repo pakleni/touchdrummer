@@ -25,6 +25,7 @@ import { SetlistPlayer, Setlists } from './Setlist.tsx';
 import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
 import { BestBadge, SectionStrip, SongThumb } from './SongVisuals.tsx';
 import { useMidi } from './useMidi.ts';
+import { DEMO_TEXT, demoSong } from '../demo/demo.ts';
 import { hasBest, recordSongRun, type SongRun, type SongStat } from '../core/songstats.ts';
 
 /** Songs: bring your own song as a file, play it through, loop a section. Each song keeps its own record; lesson progress is never touched. */
@@ -486,36 +487,56 @@ function Library({ onOpen }: { onOpen: (id: string, how?: SongOpen) => void }) {
     </label>
   );
 
+  const problems = errors.length > 0 && (
+    <div class="notice" role="alert">
+      <strong>{errors[0]}</strong>
+      <ul class="song-errors">
+        {errors.slice(1).map((e) => (
+          <li key={e}>{e}</li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  // No songs yet: the way to bring one in takes the whole module.
+  if (list.length === 0) {
+    return (
+      <section class={`lesson song-start${over ? ' dropping' : ''}`} aria-label={t('Your songs')} {...drop}>
+        <span class="eyebrow">{t('Songs')}</span>
+        <h2>{t('Bring a song to practise')}</h2>
+        <p class="song-start-lead">{t('Import a drum part and touchdrummer grades it bar by bar, like a lesson. Loop the bar that trips you up, then play the whole song at full tempo.')}</p>
+        <div class="song-drop">
+          <NavIcon page="upload" />
+          <p class="song-drop-lead">{t('Drop a song file here')}</p>
+          <p class="format-tags">
+            <span>MIDI .mid</span>
+            <span>Guitar Pro .gp</span>
+            <span>{t('Song JSON')}</span>
+          </p>
+          {picker(t('Import a song'))}
+          <p class="song-drop-formats">
+            <a href="https://github.com/pakleni/touchdrummer/blob/main/docs/song-format.md" target="_blank" rel="noreferrer">{t('How the song format works')}</a>
+          </p>
+        </div>
+        {problems}
+      </section>
+    );
+  }
+
   return (
     <section class={`lesson song-library${over ? ' dropping' : ''}`} aria-label={t('Your songs')} {...drop}>
       <div class="song-head">
         <h2>{t('Your songs')}</h2>
-        {list.length > 0 && <span class="song-count">{t('{n} of {max}', { n: list.length, max: MAX_SONGS })}</span>}
+        <span class="song-count">{t('{n} of {max}', { n: list.length, max: MAX_SONGS })}</span>
         <span class="song-head-end">
           {list.length > 1 && <SortControl value={settings.songSort} onChange={(songSort) => store.settings({ songSort })} />}
-          {list.length > 0 && picker(t('Import'))}
+          {picker(t('Import'))}
         </span>
       </div>
 
-      {list.length === 0 && (
-        <div class="song-drop">
-          <p class="song-drop-lead">{rich('Drop a song here, or {button}', { button: picker(t('Import a song')) })}</p>
-          <p class="song-drop-formats">{t('Song files, MIDI or Guitar Pro (.gp)')}</p>
-        </div>
-      )}
+      {problems}
 
-      {errors.length > 0 && (
-        <div class="notice" role="alert">
-          <strong>{errors[0]}</strong>
-          <ul class="song-errors">
-            {errors.slice(1).map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {list.length > 0 && <SongList list={list} sort={list.length > 1 ? settings.songSort : 'mine'} onOpen={onOpen} />}
+      <SongList list={list} sort={list.length > 1 ? settings.songSort : 'mine'} onOpen={onOpen} />
       <p class="song-foot">
         <span>{t('Drop a MIDI, Guitar Pro or song file anywhere here to add it.')}</span>
         <span title={t('Songs stay on this device unless you sign in, then they follow your account.')}>{t('Songs never change your lesson progress.')}</span>
@@ -524,7 +545,8 @@ function Library({ onOpen }: { onOpen: (id: string, how?: SongOpen) => void }) {
   );
 }
 
-function Player({ song, onClose, start }: { song: Listed; onClose: () => void; start?: SongOpen }) {
+/** `onAdd` marks a song that isn't saved, the demo: it keeps no record, can't be renamed, and offers to be added. */
+function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => void; start?: SongOpen; onAdd?: () => void }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
   const { settings, progress } = useStore();
@@ -557,7 +579,7 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
   const ranAt = useRef(100);
   /** Adds a graded run to the song's own record, with how each section it covered went. Nothing heard, nothing recorded. */
   const recordRun = (summary: LessonSummary, order: Played[], tempoPct: number, full: boolean): boolean => {
-    if (summary.hits === 0) return false;
+    if (summary.hits === 0 || onAdd) return false;
     const was = store.get().progress.songs?.[song.id];
     const sections: SongRun['sections'] = {};
     order.forEach((p, k) => {
@@ -744,11 +766,17 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
             <BackButton onClick={onClose} />
             <span class="eyebrow">{t('Song')}{stat ? ` · ${playedWhen(stat.last)}` : ''}</span>
           </div>
-          {running ? <h2>{song.song.title}</h2> : <TitleField id="song-name" label={t('Song name')} value={song.song.title} max={80} onRename={(name) => songs.rename(song.id, name)} />}
+          {running || onAdd ? <h2>{song.song.title}</h2> : <TitleField id="song-name" label={t('Song name')} value={song.song.title} max={80} onRename={(name) => songs.rename(song.id, name)} />}
           <p class="song-meta">
             <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
             {tn('{n} bars', all.length)} · {t('{time} at this tempo', { time: clock(duration(song.song, speed)) })} · {t('written at {bpm}', { bpm: tempoText(song.song) })}
           </p>
+          {onAdd && !running && (
+            <p class="player-demo">
+              <span class="muted">{t('A demo groove: it is not in your songs.')}</span>
+              <button type="button" onClick={onAdd}>{t('Add to my songs')}</button>
+            </p>
+          )}
         </div>
         <SongTempo song={song.song} speed={speed} disabled={running} onChange={setSpeed} />
       </div>
@@ -973,12 +1001,84 @@ function SongTempo({ song, speed, disabled, onChange }: { song: Song; speed: num
   );
 }
 
+/** The demo groove, to try before importing a song: play it straight away, or keep it in the library. */
+function DemoCard({ onPlay, onAdd }: { onPlay: () => void; onAdd: () => void }) {
+  const demo = useMemo(demoSong, []);
+  const spans = useMemo(() => (demo ? sectionSpans(demo.song) : []), [demo]);
+  if (!demo) return null;
+  const pads = new Set(demo.song.sections.flatMap((s) => s.bars.flatMap((b) => b.notes.map((n) => n.inst)))).size;
+  return (
+    <section class="lesson demo-card" aria-label={t('Try a demo groove')}>
+      <span class="eyebrow">{t('Try a demo groove')}</span>
+      <SongThumb bar={demo.thumb} big />
+      <div class="demo-name">
+        <h3>{demo.song.title}</h3>
+        <p class="song-meta">
+          <span class="song-sig">{demo.song.time.text}</span>
+          {tn('{n} bars', demo.bars)} · {clock(demo.seconds)} · {t('made in touchdrummer')}
+        </p>
+      </div>
+      <SectionStrip song={demo.song} spans={spans} size="mini" />
+      <dl class="demo-figures">
+        <div class="figure">
+          <dt>{t('Tempo')}</dt>
+          <dd><strong class="figure-value">{demo.song.bpm}</strong> <small>BPM</small></dd>
+        </div>
+        <div class="figure">
+          <dt>{t('Pads')}</dt>
+          <dd><strong class="figure-value">{pads}</strong></dd>
+        </div>
+        <div class="figure">
+          <dt>{t('Length')}</dt>
+          <dd><strong class="figure-value">{clock(demo.seconds)}</strong></dd>
+        </div>
+      </dl>
+      <div class="demo-actions">
+        <button type="button" class="primary" onClick={onPlay}>
+          <NavIcon page="play" /> {t('Play the demo')}
+        </button>
+        <button type="button" onClick={onAdd}>{t('Add to my songs')}</button>
+      </div>
+    </section>
+  );
+}
+
+/** What the songs page is for, in three steps, for someone who hasn't brought a song yet. */
+function SongSteps() {
+  const steps: [Key, Key, Key][] = [
+    ['Import', 'Bring your own part', 'MIDI and Guitar Pro drum tracks are turned into a song with sections.'],
+    ['Loop the hard bar', 'Practise one section', 'Pick a section or a bar, slow it down, and loop it until it is clean.'],
+    ['Play the set', 'Put songs in order', 'A setlist plays songs back to back, each with its own count-in.'],
+  ];
+  return (
+    <ol class="song-steps">
+      {steps.map(([label, title, line], i) => (
+        <li key={label}>
+          <span class="song-step-no" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+          <span class="song-step-text">
+            <span class="eyebrow">{t(label)}</span>
+            <strong>{t(title)}</strong>
+            <span>{t(line)}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function Songs() {
   const list = useSongs();
   const lists = useSetlists();
   const { progress } = useStore();
   /** A song or a setlist, shown in place of the lists until the way back is taken, and how it was opened. */
-  const [picked, setPicked] = useState<{ song: string; how?: SongOpen } | { setlist: string; play?: boolean } | null>(null);
+  const [picked, setPicked] = useState<{ song: string; how?: SongOpen } | { setlist: string; play?: boolean } | { demo: true; play?: boolean } | null>(null);
+  const demo = useMemo(() => (picked && 'demo' in picked ? demoSong() : null), [picked]);
+  /** Keeps the demo in the library and opens it there, as the person's own song. */
+  const addDemo = () => {
+    const r = songs.add(DEMO_TEXT);
+    if (r.ok) setPicked({ song: r.id });
+    else toast(t('{name} cannot be used:', { name: t('Try a demo groove') }), r.errors);
+  };
   const song = picked && 'song' in picked ? (list.find((s) => s.id === picked.song) ?? null) : null;
   const setlist = picked && 'setlist' in picked ? (lists.find((s) => s.id === picked.setlist) ?? null) : null;
   // The song played last, to carry on with. None until a song has been played.
@@ -995,15 +1095,35 @@ export function Songs() {
     <div class="practice songs">
       {song ? (
         <Player key={song.id} song={song} start={'how' in picked! ? picked.how : undefined} onClose={() => setPicked(null)} />
+      ) : demo ? (
+        <Player key={demo.id} song={demo} start={{ play: 'play' in picked! && picked.play }} onClose={() => setPicked(null)} onAdd={addDemo} />
       ) : setlist ? (
         <SetlistPlayer key={setlist.id} setlist={setlist} start={'play' in picked! ? picked.play : false} onClose={() => setPicked(null)} />
       ) : (
         <div class="songs-page">
           {recent && recentStat && <ContinueHero song={recent} stat={recentStat} onOpen={openSong} />}
-          <div class="songs-columns">
-            <Library onOpen={openSong} />
-            <Setlists onOpen={(id, play) => setPicked({ setlist: id, play })} />
-          </div>
+          {list.length === 0 ? (
+            <>
+              <div class="songs-start">
+                <Library onOpen={openSong} />
+                <DemoCard onPlay={() => setPicked({ demo: true, play: true })} onAdd={addDemo} />
+              </div>
+              <SongSteps />
+              <section class="lesson setlists-empty" aria-label={t('Setlists')}>
+                <span>
+                  <h2>{t('Setlists')}</h2>
+                  <p>{t('Once you have two songs, line them up here for a run-through.')}</p>
+                </span>
+                <button type="button" disabled>{t('New setlist')}</button>
+              </section>
+              <p class="songs-note">{t('Songs stay on this device unless you sign in. They never change your lesson progress.')}</p>
+            </>
+          ) : (
+            <div class="songs-columns">
+              <Library onOpen={openSong} />
+              <Setlists onOpen={(id, play) => setPicked({ setlist: id, play })} />
+            </div>
+          )}
         </div>
       )}
     </div>

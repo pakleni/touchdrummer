@@ -151,3 +151,14 @@ test('a song is shown by its first bar, or by its most played one when the first
   const pickup = songOf({ sections: [{ name: 'Pickup', time: '1/4', bars: [{ snare: 'xxxx' }] }, { name: 'Verse', repeat: 2, bars: [groove] }] });
   assert.equal(firstBar(pickup)?.notes.length, 12, 'a one-beat pickup gives way too');
 });
+
+test('the demo groove is a valid song file: 8 bars of 4/4 at 96, a groove seven times and a fill, 20 seconds long', async () => {
+  const { DEMO_TEXT, demoSong } = await import('../src/demo/demo.ts');
+  const p = parseSong(DEMO_TEXT);
+  assert.ok(p.ok, p.ok ? '' : p.errors.join('; '));
+  assert.deepEqual(p.warnings, [], 'everything in it can be played by two hands and two feet');
+  assert.equal(p.bars, 8);
+  assert.equal(p.song.bpm, 96);
+  assert.deepEqual(p.song.sections.map((s) => [s.name, s.repeat]), [['Groove', 7], ['Fill', 1]]);
+  assert.equal(demoSong()?.seconds, 20);
+});

@@ -149,6 +149,7 @@ const NAV: Record<string, JSX.Element> = {
   plus: <path d="M12 5v14M5 12h14" />,
   more: <path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" />,
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
+  upload: <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v4.5h14V15" />,
   down: <path d="M12 5v14M6 13l6 6 6-6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   trash: <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2l.9-12.2M10 10.5v5.5M14 10.5v5.5" />,

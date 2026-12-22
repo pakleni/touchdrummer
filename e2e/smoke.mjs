@@ -887,6 +887,25 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
 
 
 // A rudiment looped on two pads: played cleanly it keeps its tempo as the best, and the flams' grace notes come from the other pad.
+  // A first visit to Songs offers a demo groove: it plays without being saved, and Add to my songs keeps it.
+  scenario('songs demo', async () => {
+    const page = await newPage({}, noKit);
+    await page.goto(url + '#songs');
+    await page.getByRole('heading', { name: 'Bring a song to practise' }).waitFor();
+    await page.getByRole('button', { name: 'Play the demo' }).click();
+    await page.getByRole('heading', { name: 'Backbeat in four' }).waitFor();
+    await page.getByRole('button', { name: 'Stop (Esc)' }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('touchdrummer-songs')), null, 'playing the demo saves nothing');
+    await page.getByRole('button', { name: 'Add to my songs' }).click();
+    await page.locator('#song-name').waitFor();
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('touchdrummer-songs')));
+    assert.equal(saved.length, 1);
+    assert.equal(JSON.parse(saved[0].text).title, 'Backbeat in four');
+    await page.locator('.back').first().click();
+    await page.locator('.song-rack').getByText('Backbeat in four').waitFor();
+    step('the demo groove plays without being saved, and Add to my songs puts it in the library');
+  });
+
   scenario('rudiments', async () => {
     const page = await newPage();
     await page.goto(url);
