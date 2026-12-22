@@ -12,6 +12,7 @@ import { type Listed, useSongs } from '../songs.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
 import { BackButton, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
 import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
+import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { useMidi } from './useMidi.ts';
 
@@ -201,7 +202,7 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
         </div>
         <div class="setlist-head-end">
           <p class="song-meta">{tn('{n} songs', entries.length)}</p>
-          {!running && <SongPicker library={library} counts={setlist.songs} onPick={(id) => setlists.push(setlist.id, id)} />}
+          {!running && <SongPicker library={library} counts={setlist.songs} startOpen={setlist.songs.length === 0} onPick={(id) => setlists.push(setlist.id, id)} />}
         </div>
       </div>
 
@@ -245,6 +246,7 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
           bpm={quarterBpm(shown.song)}
           speed={speed}
           playing={running && snap?.phase === 'playing'}
+          running={running}
           playhead={playhead}
           selection={null}
           labels={labels}
@@ -290,8 +292,9 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
 }
 
 /** Adds songs to a setlist: a button by the song count that opens the library, searchable, and stays open to add several. */
-function SongPicker({ library, counts, onPick }: { library: Listed[]; counts: string[]; onPick: (id: string) => void }) {
-  const [open, setOpen] = useState(false);
+/** Opens by itself on a setlist with nothing in it yet, since adding songs is the only thing to do there. */
+function SongPicker({ library, counts, startOpen, onPick }: { library: Listed[]; counts: string[]; startOpen: boolean; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(startOpen && library.length > 0);
   const [query, setQuery] = useState('');
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -412,7 +415,11 @@ export function Setlists({ picked, onPicked }: { picked: string | null; onPicked
                   <strong>{l.name}</strong>
                   <span>{tn('{n} songs', entries.length)} · {tn('{n} bars', entries.reduce((n, e) => n + e.song.bars, 0))}</span>
                 </button>
-                <button type="button" class="link" onClick={() => confirm(t('Delete "{title}"?', { title: l.name })) && setlists.remove(l.id)}>{t('Delete')}</button>
+                <span class="row-tools">
+                  <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: l.name })) && setlists.remove(l.id)}>
+                    <NavIcon page="trash" />
+                  </button>
+                </span>
               </li>
             );
           })}

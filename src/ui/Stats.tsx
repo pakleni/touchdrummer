@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { ELEMENTS } from '../core/elements.ts';
 import { bestStreak, type ElementInfo, elementStates, playedTempos, practiceCalendar, type Progress, streak, todayKey, toggleOverride } from '../core/progress.ts';
@@ -6,7 +7,7 @@ import { store, useStore } from '../store.ts';
 import { percent } from './common.tsx';
 import { LineChart } from './charts.tsx';
 import { ElementIcon } from './icons.tsx';
-import { describeBias, tone } from './Metrics.tsx';
+import { bare, describeBias, tone } from './Metrics.tsx';
 
 /** A skill's accuracy over its latest lessons at a tempo, from the lesson history. */
 function accuracyAt(p: Progress, id: string, bpm: number): number | null {
@@ -17,10 +18,13 @@ function accuracyAt(p: Progress, id: string, bpm: number): number | null {
 
 const STATE_LABEL = { locked: 'Locked', unlocked: 'Unlocked', mastered: 'Mastered' } as const;
 
-function ElementMap({ states, tempo }: { states: ElementInfo[]; tempo: number }) {
+function ElementMap({ states, tempo, children }: { states: ElementInfo[]; tempo: number; children: ComponentChildren }) {
   return (
-    <section>
-      <h2>{t('Skills at {bpm} BPM', { bpm: tempo })}</h2>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>{t('Skills at {bpm} BPM', { bpm: tempo })}</h2>
+        {children}
+      </div>
       <p class="muted small">{t('Master each skill at this tempo to open the next one. Click a skill to open or close it by hand.')}</p>
       <ol class="element-map">
         {ELEMENTS.map((e, i) => {
@@ -74,7 +78,7 @@ function PracticeCalendar({ progress, goalMinutes }: { progress: Progress; goalM
     return month.format(parse(week[0]!.date));
   });
   return (
-    <section>
+    <section class="panel">
       <h2>{t('Practice calendar')}</h2>
       <p class="muted small">{t('Darker days came closer to your daily goal.')}</p>
       <div class="calendar" role="img" aria-label={`${t('Practice calendar')}: ${t('Days practised: {n}', { n: practised })}`}>
@@ -95,7 +99,6 @@ function PracticeCalendar({ progress, goalMinutes }: { progress: Progress; goalM
           </div>
         ))}
       </div>
-      <p class="muted small">{t('Days practised: {n}', { n: practised })}</p>
     </section>
   );
 }
@@ -116,26 +119,73 @@ export function Stats() {
     return e?.n ? [{ at: h.at, value: Math.round((e.ok / e.n) * 100) }] : [];
   });
 
+  const recent = progress.history.slice(-10);
+  const average = recent.length ? recent.reduce((a, h) => a + h.accuracy, 0) / recent.length : null;
+  const practised = practiceCalendar(progress, settings.dailyGoalMinutes * 60, Date.now(), 1).practised;
+
   return (
     <div class="page">
-      <h1>{t('Stats')}</h1>
       {!progress.history.length && <p class="muted">{t('Finish a lesson and your accuracy shows up here.')}</p>}
 
-      <div class="row">
+      {progress.history.length > 0 && (
+        <dl class="summary">
+          <div>
+            <dt>{t('Lessons')}</dt>
+            <dd>{progress.lessons}</dd>
+          </div>
+          <div>
+            <dt>{t('Accuracy')}</dt>
+            <dd>{percent(average)} <small>{bare(t('Last {n}:', { n: recent.length }))}</small></dd>
+          </div>
+          <div>
+            <dt>{bare(t('Streak:'))}</dt>
+            <dd>{streak(progress)} <small>{t('Best: {n}', { n: bestStreak(progress) })}</small></dd>
+          </div>
+          <div>
+            <dt>{t('Days practised')}</dt>
+            <dd>{practised}</dd>
+          </div>
+        </dl>
+      )}
+
+      <ElementMap states={states} tempo={tempo}>
         <label class="field">
           <span class="field-label">{t('Tempo')}</span>
           <select value={tempo} onChange={(e) => setTempo(Number(e.currentTarget.value))}>
             {options.map((o) => (
-              <option key={o} value={o}>{o} BPM{o === progress.tempo ? ` ${t('(current)')}` : ''}</option>
+              <option key={o} value={o}>{o} BPM</option>
             ))}
           </select>
         </label>
+      </ElementMap>
+
+      <div class="panel-pair">
+        <PracticeCalendar progress={progress} goalMinutes={settings.dailyGoalMinutes} />
+        <section class="panel">
+          <div class="panel-head">
+            <h2>{t('Accuracy over time')}</h2>
+            <label class="field">
+              <span class="field-label">{t('Show')}</span>
+              <select value={chart} onChange={(e) => setChart(e.currentTarget.value)}>
+                <option value="all">{t('All lessons')}</option>
+                {ELEMENTS.map((e) => (
+                  <option key={e.id} value={e.id}>{tx(e.name)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <LineChart
+            title={t('Accuracy')}
+            unit="%"
+            domain={[0, 100]}
+            values={series.map((s) => s.value)}
+            labels={series.map((s) => when(s.at))}
+          />
+        </section>
       </div>
-      <ElementMap states={states} tempo={tempo} />
-      <PracticeCalendar progress={progress} goalMinutes={settings.dailyGoalMinutes} />
 
       {states.some((s) => s.bars > 0) && (
-        <section>
+        <section class="panel">
           <h2>{t('Mastery at {bpm} BPM', { bpm: tempo })}</h2>
           <p class="muted small">{t('Timing is measured against the rest of the groove. A skill is mastered once it has been in enough bars and all three are within their limits.')}</p>
           <div class="table-scroll">
@@ -151,7 +201,7 @@ export function Stats() {
                     <td>{s.spread === null ? '–' : `±${Math.round(s.spread)} ms`}</td>
                     <td>{percent(s.errorRate)}</td>
                     <td>{Math.floor(s.bars)}</td>
-                    <td class={s.state === 'mastered' ? 'good' : ''}>{t(STATE_LABEL[s.state])}</td>
+                    <td><span class={`state-pill ${s.state}`}>{t(STATE_LABEL[s.state])}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -160,28 +210,8 @@ export function Stats() {
         </section>
       )}
 
-      <section>
-        <h2>{t('Accuracy over time')}</h2>
-        <label class="field">
-          <span class="field-label">{t('Show')}</span>
-          <select value={chart} onChange={(e) => setChart(e.currentTarget.value)}>
-            <option value="all">{t('All lessons')}</option>
-            {ELEMENTS.map((e) => (
-              <option key={e.id} value={e.id}>{tx(e.name)}</option>
-            ))}
-          </select>
-        </label>
-        <LineChart
-          title={t('Accuracy')}
-          unit="%"
-          domain={[0, 100]}
-          values={series.map((s) => s.value)}
-          labels={series.map((s) => when(s.at))}
-        />
-      </section>
-
       {tempos.length > 0 && (
-        <section>
+        <section class="panel">
           <h2>{t('Accuracy by skill and tempo')}</h2>
           <div class="table-scroll">
             <table>
@@ -210,9 +240,8 @@ export function Stats() {
       )}
 
       {progress.history.length > 0 && (
-        <section>
+        <section class="panel">
           <h2>{t('Recent lessons')}</h2>
-          <p class="muted small">{t('Streak: {n} lessons in a row without mistakes, best {best}.', { n: streak(progress), best: bestStreak(progress) })}</p>
           <div class="table-scroll">
             <table>
               <thead>

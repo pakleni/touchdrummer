@@ -266,8 +266,10 @@ export interface StaffProps {
   bpm: number;
   /** Songs: how fast the bars are played, as a percentage of their written tempo. */
   speed?: number;
-  playing: boolean;
   /** Flash the bar being played on every beat. */
+  playing: boolean;
+  /** A run is under way, count-in included. On a phone the staff then keeps to the next few bars. */
+  running?: boolean;
   /** The staff registers a function here that moves its playhead. */
   playhead: { current: ((bar: number, tick: number | null) => void) | null };
   /** Songs: the bars picked to be played, first and last, and a way to pick them. */
@@ -298,7 +300,7 @@ function tempoMark(bars: Bar[], i: number, speed: number): { note: string; bpm: 
 }
 
 /** The whole lesson, four bars to a line on a wide screen. A phone shows the bar being played and the three after it. */
-export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100, playing, playhead, selection, onPick, labels, reveal, follow, wide }: StaffProps) {
+export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100, playing, running, playhead, selection, onPick, labels, reveal, follow, wide }: StaffProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const line = useRef<SVGLineElement>(null);
@@ -310,8 +312,8 @@ export function Staff({ bars, pointer, status, results, extras, bpm, speed = 100
   const [error, setError] = useState('');
   const perRow = wide ? 1 : !width || width >= FULL_PX ? 4 : width >= WIDE_PX ? 2 : 1;
   const rowH = ROW_H + (bars.some((b) => b.notes.some((n) => n.hand)) ? HAND_H : 0);
-  // Every bar of the lesson, however long. On a phone, one bar to a line, only the next four.
-  const count = perRow === 1 ? 4 : bars.length;
+  // Every bar, however long. On a phone, one bar to a line, and while it plays only the next four, so they stay in view.
+  const count = perRow === 1 && running ? Math.min(4, bars.length) : bars.length;
   const first = Math.max(0, Math.min(Math.floor(pointer / perRow) * perRow, bars.length - count));
   const shown = bars.slice(first, first + count).map((bar, k) => ({ index: first + k, bar }));
 

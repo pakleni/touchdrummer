@@ -229,7 +229,8 @@ export function Practice() {
       if (e.code === 'Escape') act.current.abort();
       else if (e.code === 'Enter' && !runner.current) {
         e.preventDefault();
-        if (result) act.current.next();
+        // Enter takes the highlighted button: the next lesson, or the same one again if nothing was heard.
+        if (result) (result.summary.hits === 0 ? act.current.replay : act.current.next)();
         else act.current.replay();
       }
     };
@@ -285,6 +286,7 @@ export function Practice() {
               extras={snap?.extras ?? {}}
               bpm={progress.tempo}
               playing={running && snap!.phase === 'playing'}
+              running={running}
               playhead={playhead}
             />
             {snap?.phase === 'countin' && snap.count !== null && <div class="count-in" aria-live="assertive">{snap.count}</div>}

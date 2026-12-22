@@ -12,6 +12,7 @@ import { type Listed, songs, useSongs } from '../songs.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
+import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { toast } from './Toasts.tsx';
 import { BackButton, NumberField, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
@@ -167,8 +168,14 @@ function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) =
             <strong>{s.song.title}</strong>
             <span>{s.song.time.text} · {tempoText(s.song)} · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
           </button>
-          <button type="button" class="link" onClick={() => download(s)}>{t('Export')}</button>
-          <button type="button" class="link" onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>{t('Delete')}</button>
+          <span class="row-tools">
+            <button type="button" class="row-tool" aria-label={t('Export')} title={t('Export')} onClick={() => download(s)}>
+              <NavIcon page="download" />
+            </button>
+            <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>
+              <NavIcon page="trash" />
+            </button>
+          </span>
         </li>
       ))}
     </ul>
@@ -472,16 +479,19 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
         </p>
       </div>
 
-      <div class="song-parts" role="group" aria-label={t('Part of the song')}>
-        <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>{t('Whole song')}</button>
-        {song.song.sections.map((s, i) => (
-          <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(picked === String(i) ? [0, all.length - 1] : spans[i]!)}>
-            {s.name}
-            {s.repeat > 1 && <small>×{s.repeat}</small>}
-          </button>
-        ))}
-        {picked === '-1' && <span class="chip" aria-pressed="true">{from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })}</span>}
-      </div>
+      {/* A song of one part has nothing to pick between: that part is the whole song. */}
+      {(song.song.sections.length > 1 || picked === '-1') && (
+        <div class="song-parts" role="group" aria-label={t('Part of the song')}>
+          <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>{t('Whole song')}</button>
+          {song.song.sections.map((s, i) => (
+            <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(picked === String(i) ? [0, all.length - 1] : spans[i]!)}>
+              {s.name}
+              {s.repeat > 1 && <small>×{s.repeat}</small>}
+            </button>
+          ))}
+          {picked === '-1' && <span class="chip" aria-pressed="true">{from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })}</span>}
+        </div>
+      )}
 
       <div class="song-strip">
         {away && <StripLead title={song.song.title} onBack={onClose} />}
@@ -515,6 +525,7 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
         bpm={quarterBpm(song.song)}
         speed={speed}
         playing={running && snap!.phase === 'playing'}
+        running={running}
         playhead={playhead}
         selection={whole ? null : range}
         onPick={running ? undefined : pick}
@@ -526,7 +537,6 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
       {!running ? (
         <div class="idle">
           <p>
-            {to > from ? t('Bars {a} to {b}.', { a: from + 1, b: to + 1 }) : t('Bar {n}.', { n: from + 1 })}{' '}
             {rich(kit ? 'Hit {pad} to start.' : 'Hit {pad} to start (or press Enter).', { pad: <strong>{padName(settings.padNext)}</strong> })}{' '}
             <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first ({pad})', { pad: padName(settings.padListen) })}</button>
           </p>
@@ -593,11 +603,11 @@ function Score({ done, song }: { done: Finished; song: Listed }) {
 export function Songs() {
   const list = useSongs();
   const lists = useSetlists();
-  /** A song or a setlist, shown above the library. */
+  /** A song or a setlist, shown in place of the lists until the way back is taken. */
   const [picked, setPicked] = useState<{ song: string } | { setlist: string } | null>(null);
   const song = picked && 'song' in picked ? (list.find((s) => s.id === picked.song) ?? null) : null;
   const setlist = picked && 'setlist' in picked ? (lists.find((s) => s.id === picked.setlist) ?? null) : null;
-  // The player opens above the lists, so a pick from far down the page goes up to it.
+  // The player takes the page, so a pick from far down the lists starts at its top.
   useEffect(() => {
     if (!picked) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -605,10 +615,16 @@ export function Songs() {
   }, [picked]);
   return (
     <div class="practice songs">
-      {song && <Player key={song.id} song={song} onClose={() => setPicked(null)} />}
-      {setlist && <SetlistPlayer key={setlist.id} setlist={setlist} onClose={() => setPicked(null)} />}
-      <Library onPicked={(id) => setPicked({ song: id })} />
-      <Setlists picked={setlist?.id ?? null} onPicked={(id) => setPicked({ setlist: id })} />
+      {song ? (
+        <Player key={song.id} song={song} onClose={() => setPicked(null)} />
+      ) : setlist ? (
+        <SetlistPlayer key={setlist.id} setlist={setlist} onClose={() => setPicked(null)} />
+      ) : (
+        <>
+          <Library onPicked={(id) => setPicked({ song: id })} />
+          <Setlists picked={null} onPicked={(id) => setPicked({ setlist: id })} />
+        </>
+      )}
     </div>
   );
 }

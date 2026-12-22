@@ -9,7 +9,7 @@ import { takes } from '../takes.ts';
 import { reviveState, type Settings as Values, store, useStore } from '../store.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
 import { Calibration } from './Calibration.tsx';
-import { Field, Toggle } from './common.tsx';
+import { Field, SourceLink, Toggle } from './common.tsx';
 import { DeviceSelect } from './DeviceSelect.tsx';
 import { useMidi } from './useMidi.ts';
 
@@ -112,7 +112,7 @@ function Mapping() {
       .map(([n]) => Number(n));
 
   return (
-    <>
+    <div class="keymap">
       <h3>{t('Pad mapping')}</h3>
       <p class="muted small" data-testid="monitor">
         {last
@@ -153,7 +153,7 @@ function Mapping() {
         </tbody>
       </table>
       <button type="button" onClick={() => store.set({ noteMap: defaultNoteMap() })}>{t('Restore default mapping')}</button>
-    </>
+    </div>
   );
 }
 
@@ -181,8 +181,8 @@ function Keys() {
   const codesFor = (inst: Instrument) => Object.keys(keyMap).filter((code) => keyMap[code] === inst);
 
   return (
-    <>
-      <h3>{t('Keyboard keys')}</h3>
+    <section class="keymap">
+      <h2>{t('Keyboard keys')}</h2>
       <p class="muted small">{t('The keyboard plays the drums when no kit is connected. To add a key, press Learn and then the key.')}</p>
       <table data-testid="keys">
         <tbody>
@@ -225,7 +225,7 @@ function Keys() {
         </tbody>
       </table>
       <button type="button" onClick={() => store.set({ keyMap: defaultKeyMap() })}>{t('Restore default keys')}</button>
-    </>
+    </section>
   );
 }
 
@@ -273,6 +273,7 @@ function Kit() {
       </p>
       <Calibration />
       <Slider label={t('Timing correction')} setting="latencyMs" min={-150} max={300} format={(v) => `${v} ms`} help={t('If everything reads late, raise this. If it reads early, lower it.')} />
+      <Mapping />
     </section>
   );
 }
@@ -280,26 +281,36 @@ function Kit() {
 function Advanced() {
   const { settings } = useStore();
   return (
-    <details class="more">
-      <summary>{t('Advanced')}</summary>
-      <div class="settings-grid">
+    <section>
+      <h2>{t('Advanced')}</h2>
+      <div class="settings-grid pairs">
         <Slider label={t('Ghost note ceiling')} setting="ghostMax" min={10} max={100} help={t('Ghost notes must be at or below this velocity.')} />
         <Slider label={t('Accent floor')} setting="accentMin" min={40} max={127} help={t('Accents must be at or above this velocity.')} />
         <Slider label={t('Ignore hits softer than')} setting="minVelocity" min={0} max={40} help={t('Raise this if pads trigger each other.')} />
         <Slider label={t('Double-trigger filter')} setting="debounceMs" min={0} max={80} format={(v) => `${v} ms`} help={t('Raise this if one hit counts twice. Flams need it low.')} />
+      </div>
+      <Toggle label={t('Treat open and closed hi-hat as the same pad')} checked={settings.mergeHats} onChange={(mergeHats) => store.settings({ mergeHats })} />
+    </section>
+  );
+}
+
+/** How loud the click and the drums are, and whether the app plays drums for a kit at all. */
+function Sound() {
+  const { settings } = useStore();
+  return (
+    <section>
+      <h2>{t('Sound')}</h2>
+      <div class="settings-grid">
         <Slider label={t('Metronome volume')} setting="clickVolume" min={0} max={1.5} step={0.05} format={(v) => `${Math.round(v * 100)}%`} />
         <Slider label={t('Drum sound volume')} setting="drumVolume" min={0} max={1.5} step={0.05} format={(v) => `${Math.round(v * 100)}%`} />
       </div>
-      <Toggle label={t('Treat open and closed hi-hat as the same pad')} checked={settings.mergeHats} onChange={(mergeHats) => store.settings({ mergeHats })} />
       <Toggle
         label={t('Play drum sounds for my kit')}
         help={t('Leave off if your module makes its own sound.')}
         checked={settings.monitorMidi}
         onChange={(monitorMidi) => store.settings({ monitorMidi })}
       />
-      <Mapping />
-      <Keys />
-    </details>
+    </section>
   );
 }
 
@@ -319,8 +330,8 @@ function Data() {
     URL.revokeObjectURL(url);
   };
   return (
-    <details class="more">
-      <summary>{t('Your data')}</summary>
+    <section>
+      <h2>{t('Your data')}</h2>
       <p class="muted small">{t('Everything is stored in this browser unless you sign in. Export a copy to back it up or move it to another computer.')}</p>
       <div class="row">
         <button type="button" onClick={download}>{t('Export')}</button>
@@ -366,19 +377,51 @@ function Data() {
         </button>
         <span role="status">{message}</span>
       </div>
-    </details>
+    </section>
   );
 }
 
+const TABS = [
+  ['kit', 'Kit and timing'],
+  ['keys', 'Keyboard keys'],
+  ['lessons', 'Lessons'],
+  ['sound', 'Sound'],
+  ['advanced', 'Advanced'],
+  ['data', 'Your data'],
+] as const;
+type Tab = (typeof TABS)[number][0];
+/** The tab last open, so coming back to Settings while the app is open finds the same one. */
+let lastTab: Tab = 'kit';
+
 export function Settings() {
+  const [tab, setTab] = useState<Tab>(lastTab);
+  const pick = (id: Tab) => {
+    lastTab = id;
+    setTab(id);
+  };
   return (
-    <div class="page narrow">
-      <h1>{t('Settings')}</h1>
-      <Lessons />
-      <Pads />
-      <Kit />
-      <Advanced />
-      <Data />
+    <div class="page settings-page">
+      <div class="settings-tabs" role="tablist" aria-label={t('Settings')}>
+        {TABS.map(([id, name]) => (
+          <button key={id} type="button" role="tab" id={`tab-${id}`} class="settings-tab" aria-selected={tab === id} aria-controls="settings-panel" onClick={() => pick(id)}>
+            {t(name)}
+          </button>
+        ))}
+      </div>
+      <div class="settings" id="settings-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'kit' && <Kit />}
+        {tab === 'keys' && <Keys />}
+        {tab === 'lessons' && (
+          <>
+            <Lessons />
+            <Pads />
+          </>
+        )}
+        {tab === 'sound' && <Sound />}
+        {tab === 'advanced' && <Advanced />}
+        {tab === 'data' && <Data />}
+        <p class="settings-source"><SourceLink /></p>
+      </div>
     </div>
   );
 }

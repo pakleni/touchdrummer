@@ -66,8 +66,8 @@ skip it. With no kit connected, the keyboard plays the drums and the note bar sh
   player learns first are listed up front and the rest of the sheet is folded away below; on the buzz roll only
   the strokes are judged, since a buzz has no set number of bounces. Each hand gets its own pad, dealt at random from snare and toms without crossing the arms, so the
   sticking is graded too: a stroke with the wrong hand lands on the wrong pad, and a flam's grace note comes
-  from the other pad. Under the staff: clean bars, evenness and each hand's timing over the last 8 bars. Speed
-  up adds 5 BPM after every 4 clean bars in a row, and the fastest tempo played cleanly is kept per rudiment.
+  from the other pad. Under the staff: clean bars, evenness and each hand's timing over the last 8 bars. The tempo can
+  be changed while it plays, and the fastest tempo played cleanly (4 clean bars in a row) is kept per rudiment.
   It never changes skill progress, but the time counts toward the daily goal.
 - **Saved strokes:** each of those lessons also keeps every stroke as played (how early or late, how hard, and
   any extra hits), so the way skills are judged can be tuned on real playing. With them go why each bar was

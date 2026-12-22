@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { Runner, type RunnerState } from '../audio/runner.ts';
 import { clicksOf, INSTRUMENT_NAMES, type Instrument } from '../core/music.ts';
-import { MAX_BPM, MIN_BPM, recordRudiment, toleranceAt } from '../core/progress.ts';
+import { recordRudiment, toleranceAt } from '../core/progress.ts';
 import { dealPads, FAMILIES, type Hand, type Pads, type Readout, readout, RUDIMENTS, type Rudiment, type RudimentFamily, rudimentById, rudimentBar } from '../core/rudiments.ts';
 import type { BarGrade } from '../core/scoring.ts';
 import { type Key, rich, t, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
-import { describeOffset, Step } from './common.tsx';
+import { BpmStepper, describeOffset } from './common.tsx';
 import { PAD_GUARD_MS } from './songParts.ts';
 import { Staff } from './Staff.tsx';
 import { useMidi } from './useMidi.ts';
@@ -19,7 +19,6 @@ import { useMidi } from './useMidi.ts';
 const WINDOW = 8;
 /** Clean bars in a row that count as a tempo played cleanly, and that the speed-up waits for. */
 const STREAK = 4;
-const SPEED_STEP = 5;
 
 const FAMILY_NAMES: Record<RudimentFamily, Key> = { rolls: 'Rolls', diddles: 'Diddles', flams: 'Flams', drags: 'Drags' };
 
@@ -97,7 +96,6 @@ function Player({ rudiment, pads, onDeal }: { rudiment: Rudiment; pads: Pads; on
   const padName = (i: Instrument) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const bar = useMemo(() => rudimentBar(rudiment, pads), [rudiment, pads]);
   const [tempo, setTempo] = useState(rudiment.bpm);
-  const [speedUp, setSpeedUp] = useState(false);
   const [snap, setSnap] = useState<RunnerState | null>(null);
   const [recent, setRecent] = useState<BarGrade[]>([]);
   const [best, setBest] = useState<number | null>(null);
@@ -109,8 +107,6 @@ function Player({ rudiment, pads, onDeal }: { rudiment: Rudiment; pads: Pads; on
   const streak = useRef(0);
   /** The tempo the run started at, which the runner's speed is a multiple of. */
   const startedAt = useRef(tempo);
-  const live = useRef({ tempo, speedUp });
-  live.current = { tempo, speedUp };
   const running = snap !== null && snap.phase !== 'done';
   const record = progress.rudiments[rudiment.id];
 
@@ -158,13 +154,11 @@ function Player({ rudiment, pads, onDeal }: { rudiment: Rudiment; pads: Pads; on
       setRecent((list) => [...list, grade].slice(-WINDOW));
       streak.current = grade.passed ? streak.current + 1 : 0;
       if (streak.current < STREAK) return;
-      // Clean for long enough: the tempo counts as played, and the speed-up moves on.
+      // Clean for long enough: the tempo counts as played.
       streak.current = 0;
       const played = Math.round(bpm);
       setBest((b) => Math.max(b ?? 0, played));
       store.progress((p) => recordRudiment(p, rudiment.id, played));
-      const { tempo: now, speedUp: faster } = live.current;
-      if (faster && now < MAX_BPM) changeTempo(Math.min(MAX_BPM, now + SPEED_STEP));
     };
     r.onDone = () => {
       runner.current = null;
@@ -248,16 +242,20 @@ function Player({ rudiment, pads, onDeal }: { rudiment: Rudiment; pads: Pads; on
         <div class="rud-title">
           <span class="rud-no">{t('PAS No. {n}', { n: rudiment.pas })}</span>
           <h2>{rudiment.name}</h2>
+          <p class="rud-best">
+            {best !== null && best >= (record ?? 0) ? (
+              <span class="rud-new">{t('New best: {bpm} BPM', { bpm: best })}</span>
+            ) : record ? (
+              t('Best clean tempo: {bpm} BPM', { bpm: record })
+            ) : (
+              t('Not played cleanly yet')
+            )}
+          </p>
         </div>
-        <p class="rud-best">
-          {best !== null && best >= (record ?? 0) ? (
-            <span class="rud-new">{t('New best: {bpm} BPM', { bpm: best })}</span>
-          ) : record ? (
-            t('Best clean tempo: {bpm} BPM', { bpm: record })
-          ) : (
-            t('Not played cleanly yet')
-          )}
-        </p>
+        <section class="deck-tempo rud-tempo" aria-label={t('Tempo')}>
+          <span class="eyebrow">{t('Tempo')}</span>
+          <BpmStepper value={tempo} big onChange={changeTempo} />
+        </section>
       </div>
 
       <div class="rud-hands">
@@ -271,21 +269,8 @@ function Player({ rudiment, pads, onDeal }: { rudiment: Rudiment; pads: Pads; on
         </button>
       </div>
 
-      <div class="song-strip rud-strip">
-        <div class="song-group">
-          <span class="song-label">{t('Tempo')}</span>
-          <Step label={t('Tempo')} value={tempo} min={MIN_BPM} max={MAX_BPM} step={5} onChange={changeTempo} />
-          <span class="song-count">BPM</span>
-        </div>
-        <button type="button" class="song-loop" aria-pressed={speedUp} title={t('{bpm} BPM faster after every {n} clean bars in a row', { bpm: SPEED_STEP, n: STREAK })} onClick={() => setSpeedUp(!speedUp)}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6 4 4 6-8M15 7h5v5" /></svg>
-          {t('Speed up')}
-        </button>
-      </div>
       <p class="song-help">
-        {speedUp
-          ? t('{bpm} BPM faster after every {n} clean bars in a row', { bpm: SPEED_STEP, n: STREAK })
-          : t('Each hand has its own pad, so the sticking counts: a stroke with the wrong hand lands on the wrong pad.')}
+        {t('One bar, looped until you stop.')} {t('Each hand has its own pad, so the sticking counts: a stroke with the wrong hand lands on the wrong pad.')}
         {bar.notes.some((n) => n.buzz) && ` ${t('Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.')}`}
       </p>
 
@@ -301,26 +286,25 @@ function Player({ rudiment, pads, onDeal }: { rudiment: Rudiment; pads: Pads; on
         wide
       />
 
-      {!running ? (
-        <div class="idle">
-          <p>
-            {t('One bar, looped until you stop.')}{' '}
-            {rich(kit ? 'Hit {pad} to start.' : 'Hit {pad} to start (or press Enter).', { pad: <strong>{padName(settings.padNext)}</strong> })}{' '}
-            <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first ({pad})', { pad: padName(settings.padListen) })}</button>
-          </p>
-          <span class="idle-actions">
+      <div class="rud-transport">
+        {!running ? (
+          <div class="rud-transport-end">
+            <p>
+              {rich(kit ? 'Hit {pad} to start.' : 'Hit {pad} to start (or press Enter).', { pad: <strong>{padName(settings.padNext)}</strong> })}{' '}
+              <button type="button" class="link" onClick={() => void begin(true)}>{t('Listen first ({pad})', { pad: padName(settings.padListen) })}</button>
+            </p>
             <button type="button" class="primary" onClick={() => void begin(false)}>{shown ? t('Play again') : t('Start')}</button>
-          </span>
-        </div>
-      ) : (
-        <div class="running">
-          <span class="song-now">
-            {snap!.phase === 'countin' && snap!.count !== null && snap!.count >= 1 && <b class="song-count-in" aria-live="assertive">{snap!.count}</b>}
-            <span>{t('Bar {n}', { n: snap!.pass + 1 })} · {now} BPM</span>
-          </span>
-          <button type="button" class="link" onClick={stop}>{t('Stop (Esc)')}</button>
-        </div>
-      )}
+          </div>
+        ) : (
+          <div class="rud-transport-end">
+            <span class="song-now">
+              {snap!.phase === 'countin' && snap!.count !== null && snap!.count >= 1 && <b class="song-count-in" aria-live="assertive">{snap!.count}</b>}
+              <span>{t('Bar {n}', { n: snap!.pass + 1 })} · {now} BPM</span>
+            </span>
+            <button type="button" class="link" onClick={stop}>{t('Stop (Esc)')}</button>
+          </div>
+        )}
+      </div>
       {blocked && <p class="notice">{t('Your browser blocked the sound. Click Start with the mouse once to allow it.')}</p>}
 
       {shown && (

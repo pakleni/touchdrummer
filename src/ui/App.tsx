@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type Key, LANGUAGES, lang, t } from '../i18n/index.ts';
+import { secondsToday } from '../core/progress.ts';
+import { type Key, LANGUAGES, lang, t, tn } from '../i18n/index.ts';
 import { store, useStore } from '../store.ts';
 import { chooseDevice, KEYBOARD, kitsInUse } from '../input/input.ts';
 import { AccountMenu } from './AccountMenu.tsx';
-import { NavIcon } from './icons.tsx';
+import { SourceLink } from './common.tsx';
+import { Logo, NavIcon } from './icons.tsx';
 import { Practice } from './Practice.tsx';
 import { Rudiments } from './Rudiments.tsx';
 import { Settings } from './Settings.tsx';
@@ -51,7 +53,7 @@ function useFullscreen() {
   return { on, toggle, supported: document.fullscreenEnabled };
 }
 
-/** Light/dark, fullscreen and language, as small icon buttons under the device. */
+/** Light/dark, fullscreen and language, as one group of small icon buttons in the top bar. */
 function Tools() {
   const { settings } = useStore();
   const full = useFullscreen();
@@ -90,6 +92,20 @@ function Tools() {
   );
 }
 
+/** Today's practice against the daily goal, in the column on a wide screen, where it is in sight on every page. */
+function RailGoal() {
+  const { progress, settings } = useStore();
+  const goal = settings.dailyGoalMinutes * 60;
+  const done = secondsToday(progress);
+  return (
+    <div class={`rail-goal ${done >= goal ? 'met' : ''}`}>
+      <span class="eyebrow">{t('Daily goal')}</span>
+      <span class="rail-goal-text">{tn('{done}/{goal} minutes', settings.dailyGoalMinutes, { done: Math.floor(done / 60), goal: settings.dailyGoalMinutes })}</span>
+      <span class="meter"><i style={{ width: `${Math.min(100, (done / goal) * 100)}%` }} /></span>
+    </div>
+  );
+}
+
 export function App() {
   // Read the store here so a change of language redraws every page.
   useStore();
@@ -105,6 +121,40 @@ export function App() {
   const { lastKit, midiInput } = store.get().settings;
   return (
     <div class="shell">
+      <header class="topbar">
+        <div class="topbar-in">
+          <a class="brand" href="#practice" aria-label="touchdrummer">
+            <Logo />
+            <span class="brand-word">touch<span>drummer</span></span>
+          </a>
+          <nav class="links" aria-label={t('Pages')}>
+            {PAGES.map(([id, name]) => (
+              <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined}>
+                <NavIcon page={id} />
+                <span>{t(name as Key)}</span>
+              </a>
+            ))}
+          </nav>
+          <div class="topbar-end">
+            {midi.inputs.length ? (
+              // With a kit connected, a click changes between it and the keyboard.
+              <button type="button" class={`device ${kit ? 'on' : ''}`} data-testid="device" title={t('Listen to')} onClick={() => chooseDevice(midiInput === KEYBOARD ? lastKit : KEYBOARD)}>
+                <i />
+                <span class="device-name">{deviceName}</span>
+              </button>
+            ) : (
+              <a class="device" href="#settings" data-testid="device" title={t('No kit found: the keyboard plays the drums')}>
+                <i />
+                <span class="device-name">{deviceName}</span>
+              </a>
+            )}
+            <Tools />
+            <RailGoal />
+            <AccountMenu />
+            <SourceLink />
+          </div>
+        </div>
+      </header>
       <main>
         {store.dropped() && <p class="notice" role="alert">{t('Your browser ran out of space, so the stroke recordings of your older lessons were removed to keep saving. Export a copy to keep the rest.')}</p>}
         {store.unsaved() && <p class="notice" role="alert">{t('Your browser could not save your progress. Export a copy from Settings so you do not lose it.')}</p>}
@@ -115,32 +165,6 @@ export function App() {
         {page === 'settings' && <Settings />}
       </main>
       <Toasts />
-      <nav class="nav">
-        <a class="brand" href="#practice">touch<span>drummer</span></a>
-        {midi.inputs.length ? (
-          // With a kit connected, a click changes between it and the keyboard.
-          <button type="button" class={`device ${kit ? 'on' : ''}`} data-testid="device" title={t('Listen to')} onClick={() => chooseDevice(midiInput === KEYBOARD ? lastKit : KEYBOARD)}>
-            <i />
-            <span class="device-name">{deviceName}</span>
-          </button>
-        ) : (
-          <a class="device" href="#settings" data-testid="device" title={t('No kit found: the keyboard plays the drums')}>
-            <i />
-            <span class="device-name">{deviceName}</span>
-          </a>
-        )}
-        <Tools />
-        <div class="links">
-          {PAGES.map(([id, name]) => (
-            <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined}>
-              <NavIcon page={id} />
-              {t(name as Key)}
-            </a>
-          ))}
-        </div>
-        <AccountMenu />
-        <a class="source" href="https://github.com/pakleni/touchdrummer" target="_blank" rel="noreferrer">{t('Source on GitHub')}</a>
-      </nav>
     </div>
   );
 }

@@ -34,7 +34,7 @@ export function Results({ result, pads, onRetry, onNext, onListen, onFaster }: P
       <div class="results" data-testid="results">
         <h2>{t("I didn't hear anything")}</h2>
         <p class="muted">{t('Play along when the count-in ends. If you did, check your kit in Settings.')}</p>
-        <Buttons pads={pads} onRetry={onRetry} onNext={onNext} onListen={onListen} />
+        <Buttons pads={pads} onRetry={onRetry} onNext={onNext} onListen={onListen} again />
       </div>
     );
   }
@@ -96,11 +96,12 @@ export function Results({ result, pads, onRetry, onNext, onListen, onFaster }: P
   );
 }
 
-function Buttons({ pads, onRetry, onNext, onListen }: Omit<Props, 'result' | 'onFaster'>) {
+/** With `again`, nothing was heard, so playing the same lesson again is what is offered first. */
+function Buttons({ pads, onRetry, onNext, onListen, again }: Omit<Props, 'result' | 'onFaster'> & { again?: boolean }) {
   return (
     <div class="actions">
-      <button type="button" onClick={onRetry}>{t('Replay')} <kbd>{pads.retry}</kbd></button>
-      <button type="button" class="primary" onClick={onNext}>{t('Next lesson')} <kbd>{pads.next}</kbd></button>
+      <button type="button" class={again ? 'primary' : ''} onClick={onRetry}>{t('Replay')} <kbd>{pads.retry}</kbd></button>
+      <button type="button" class={again ? '' : 'primary'} onClick={onNext}>{t('Next lesson')} <kbd>{pads.next}</kbd></button>
       <button type="button" onClick={onListen}>{t('Listen')} <kbd>{pads.listen}</kbd></button>
     </div>
   );
