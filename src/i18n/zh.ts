@@ -396,4 +396,7 @@ export const zh: Dict = {
   'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.': '核心基本功是架子鼓老师最先教的那些。基本功旁边的数字是你干净地打出它的最快速度。',
   'The rest of the PAS sheet': 'PAS 列表中的其余基本功',
   'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.': '只评判击打：Buzz 没有固定的反弹次数，所以击打之后的反弹都允许。',
+  'at {pct}%': '速度 {pct}%',
+  'Not played': '未演奏',
+  'No full run yet': '还没有完整演奏',
 };

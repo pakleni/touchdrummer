@@ -701,7 +701,42 @@ button.acct-chip:hover:not(:disabled) { background: var(--raised); border-color:
   .brand-word { display: none; }
 }
 
-/* Songs (demo) */
+/* Songs: a library of the person's own songs, each played like a lesson but kept apart from lesson progress. */
+/* A song's groove as a step grid, a row for each pad in its kit colour. */
+.song-thumb { flex: none; display: inline-block; width: 4.25rem; height: 2.6rem; padding: 4px; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--raised); }
+.song-thumb.big { width: 100%; height: 5.5rem; padding: 8px; }
+.song-thumb svg { display: block; width: 100%; height: 100%; }
+.thumb-rest { fill: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* A song's parts side by side, each as wide as its bars. Mini in a library row; big at the top of a song, to pick a part. */
+.strip.mini { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.strip-bars { display: flex; gap: 3px; height: 5px; }
+.strip-bars i { display: block; min-width: 4px; height: 100%; flex-basis: 0; border-radius: 2px; background: var(--axis); }
+.strip-names { overflow: hidden; color: var(--muted); font-size: 0.75rem; white-space: nowrap; text-overflow: ellipsis; }
+.strip.big { display: flex; gap: 4px; }
+button.strip-part, button.strip-part:hover:not(:disabled) { --fill: var(--surface); position: relative; flex-basis: 0; min-width: 3.75rem; display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5rem; height: 2.75rem; padding: 0 0.6rem 0.4rem; border: 1px solid var(--edge); border-top: 2px solid var(--edge); border-radius: var(--radius-s); background: var(--fill); color: var(--ink); font-size: 0.85rem; font-weight: 650; text-align: start; overflow: hidden; }
+/* Filled as far as the part's best run went, in its status colour at 16%, with that colour along the top. */
+button.strip-part.good { --status: var(--good); }
+button.strip-part.off { --status: var(--off); }
+button.strip-part.miss { --status: var(--miss); }
+button.strip-part:is(.good, .off, .miss), button.strip-part:is(.good, .off, .miss):hover:not(:disabled) { border-top-color: var(--status); background: linear-gradient(to right, color-mix(in srgb, var(--status) 16%, var(--surface)) var(--acc), var(--surface) var(--acc)); }
+button.strip-part:hover:not(:disabled) { border-color: var(--ink); }
+/* The part picked is outlined in ink, not orange: orange is kept for the one thing to press. */
+button.strip-part[aria-pressed='true'], button.strip-part[aria-pressed='true']:hover:not(:disabled) { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+button.strip-part:disabled { opacity: 1; cursor: default; }
+.strip-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.strip-name small { margin-inline-start: 0.2rem; color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+.strip-level { flex: none; font-weight: 750; font-variant-numeric: tabular-nums; }
+/* A song's best run: a hollow ring before it has one, a dot after, teal once mastered; then the score and its tempo. */
+.best-badge { display: inline-flex; align-items: center; gap: 0.5rem; }
+.best-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.best-dot[data-state='none'] { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.best-dot[data-state='mastered'] { background: var(--t-mastered); }
+.best-text { display: flex; flex-direction: column; line-height: 1.15; }
+.best-text strong { font-size: 1rem; font-weight: 760; font-variant-numeric: tabular-nums; }
+.best-text strong.good { color: var(--good); }
+.best-text strong.off { color: var(--off); }
+.best-text strong.miss { color: var(--miss); }
+.best-text small { color: var(--muted); font-size: 0.75rem; }
 .song-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; margin-bottom: 0.6rem; }
 .song-head h2 { margin: 0; font-size: 1.15rem; }
 .song-errors { margin: 0.4rem 0 0; padding-left: 1.2rem; }

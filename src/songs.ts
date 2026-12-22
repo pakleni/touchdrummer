@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from './i18n/index.ts';
+import type { Bar } from './core/music.ts';
 import { parseSong, type Song } from './core/song.ts';
+import { duration, firstBar } from './core/songinfo.ts';
+import { forgetSong } from './core/songstats.ts';
+import { store } from './store.ts';
 import { fitSongs, isSavedSong, MAX_SONG_CHARS, MAX_SONGS, MAX_SONGS_CHARS, type SavedSong } from './core/sync.ts';
 
 /** Songs are kept as the text that was imported, apart from progress. Signed-in people get them synced with their account. */
@@ -10,6 +14,10 @@ export type Saved = SavedSong;
 export interface Listed extends Saved {
   song: Song;
   bars: number;
+  /** How long it lasts at its written tempo, in seconds. */
+  seconds: number;
+  /** The bar its thumbnail is drawn from. */
+  thumb: Bar | null;
 }
 
 let saved: Saved[] = (() => {
@@ -38,7 +46,7 @@ export const songs = {
   list(): Listed[] {
     listed ??= saved.flatMap((s) => {
       const p = parseSong(s.text);
-      return p.ok ? [{ ...s, song: p.song, bars: p.bars }] : [];
+      return p.ok ? [{ ...s, song: p.song, bars: p.bars, seconds: duration(p.song), thumb: firstBar(p.song) }] : [];
     });
     return listed;
   },
@@ -74,8 +82,10 @@ export const songs = {
     next.splice(Math.max(0, Math.min(next.length, to)), 0, saved[from]!);
     change(next);
   },
+  /** Deletes a song, and its record with it. */
   remove(id: string) {
     change(saved.filter((s) => s.id !== id));
+    store.progress((p) => forgetSong(p, id));
   },
   /** What is saved, for syncing. */
   saved: (): readonly Saved[] => saved,

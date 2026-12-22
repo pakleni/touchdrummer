@@ -19,8 +19,9 @@ import { BackButton, NumberField, Step, StripLead, TitleField, TopButton, useScr
 import { SetlistPlayer, Setlists } from './Setlist.tsx';
 import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
 import { useMidi } from './useMidi.ts';
+import { recordSongRun, type SongRun } from '../core/songstats.ts';
 
-/** Demo of song mode: bring your own song as a file, play it through, loop a section. It never touches skill progress. */
+/** Songs: bring your own song as a file, play it through, loop a section. Each song keeps its own record; lesson progress is never touched. */
 
 interface Finished {
   summary: LessonSummary;
@@ -316,8 +317,20 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   const endedAt = useRef(-Infinity);
   const head = useRef<HTMLDivElement>(null);
   const away = useScrolledPast(head);
-  /** The bars of the run in progress, if it is one that is graded. */
+  /** The bars of the run in progress, if it is one that is graded, and the tempo it started at. */
   const ran = useRef<Played[] | null>(null);
+  const ranAt = useRef(100);
+  /** Adds a graded run to the song's own record, with how each section it covered went. Nothing heard, nothing recorded. */
+  const recordRun = (summary: LessonSummary, order: Played[], tempoPct: number, full: boolean) => {
+    if (summary.hits === 0) return;
+    const sections: SongRun['sections'] = {};
+    order.forEach((p, k) => {
+      const s = (sections[p.section] ??= { plays: 0, clean: 0 });
+      s.plays += summary.barPlays[k] ?? 0;
+      s.clean += summary.barClean[k] ?? 0;
+    });
+    store.progress((p) => recordSongRun(p, song.id, { accuracy: summary.accuracy, seconds: summary.seconds, tempoPct, full, sections }));
+  };
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
   const reveal = useRef<((bar: number) => void) | null>(null);
   const anchor = useRef(0);
@@ -355,6 +368,9 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
     audio.setVolumes(s.clickVolume, s.drumVolume);
     const grade = { toleranceMs: toleranceAt(s.toleranceMs, quarters), ghostMax: s.ghostMax, accentMin: s.accentMin, mergeHats: s.mergeHats };
     const played = all.slice(from, to + 1);
+    // Kept as the run started, for its record.
+    const pct = speed;
+    const whole = from === 0 && to === all.length - 1;
     const r = new Runner({
       bpm: quarters,
       clicks: clicksOf,
@@ -377,9 +393,12 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
       setSnap(r.state);
       if (demo) return;
       recordPracticeTime(summary.seconds);
+      // Only the whole song played through once can set its best; a loop goes round more than once.
+      recordRun(summary, played, pct, whole && summary.barPlays.every((n) => n === 1));
       setDone({ summary, order: played });
     };
     ran.current = demo ? null : played;
+    ranAt.current = pct;
     setDone(null);
     setSnap(r.state);
     reveal.current?.(from);
@@ -396,7 +415,10 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
     // Stopping early still counts what was played; listening first does not.
     if (played) recordPracticeTime(seconds);
     // The results are everything judged so far, over every pass.
-    if (ran.current && summary.barPlays.some((n) => n > 0)) setDone({ summary, order: ran.current });
+    if (ran.current && summary.barPlays.some((n) => n > 0)) {
+      recordRun(summary, ran.current, ranAt.current, false);
+      setDone({ summary, order: ran.current });
+    }
   };
 
   // When a run ends for good, the results are at the bottom: scroll to them. A loop carries straight on instead.

@@ -405,4 +405,7 @@ export const hi: Dict = {
   'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.': 'मुख्य रूडिमेंट्स वे हैं जिनसे ड्रम किट शिक्षक शुरुआत करते हैं। किसी रूडिमेंट के पास की संख्या वह सबसे तेज़ टेम्पो है जिस पर आपने उसे साफ़ बजाया है।',
   'The rest of the PAS sheet': 'PAS सूची के बाकी रूडिमेंट्स',
   'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.': 'सिर्फ़ स्ट्रोक जाँचे जाते हैं: बज़ में बाउंस की कोई तय संख्या नहीं होती, इसलिए स्ट्रोक के बाद के बाउंस की अनुमति है।',
+  'at {pct}%': '{pct}% पर',
+  'Not played': 'नहीं बजाया',
+  'No full run yet': 'अभी पूरा नहीं बजाया',
 };

@@ -60,6 +60,10 @@ export const setlists = {
       return { ...s, songs };
     });
   },
+  /** What happens after the last song. Stop is the default and isn't stored. */
+  setEnd(id: string, end: 'stop' | 'loop') {
+    edit(id, ({ end: _was, ...s }) => (end === 'loop' ? { ...s, end } : s));
+  },
   /** The account's setlists replace this device's. */
   replace(next: readonly unknown[]) {
     change(fitSetlists(next));

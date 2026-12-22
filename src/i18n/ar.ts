@@ -416,4 +416,7 @@ export const ar: Dict = {
   'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.': 'الأساسيات الرئيسية هي التي يبدأ بها معلمو الطبول. الرقم بجانب الأساسية هو أسرع إيقاع عزفتها فيه بنظافة.',
   'The rest of the PAS sheet': 'بقية قائمة PAS',
   'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.': 'تُقيَّم الضربات فقط: ليس للـ buzz عدد ثابت من الارتدادات، لذا يُسمح بأي ارتدادات بعد الضربة.',
+  'at {pct}%': 'عند {pct}%',
+  'Not played': 'لم تُعزف',
+  'No full run yet': 'لم تُعزف كاملة بعد',
 };

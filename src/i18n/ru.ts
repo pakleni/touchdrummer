@@ -424,4 +424,7 @@ export const ru: Dict = {
   'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.': 'Основные рудименты — те, с которых начинают преподаватели ударных. Число рядом с рудиментом — самый быстрый темп, в котором ты сыграл его чисто.',
   'The rest of the PAS sheet': 'Остальные рудименты PAS',
   'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.': 'Оцениваются только удары: у базза нет определённого числа отскоков, поэтому любые отскоки после удара допускаются.',
+  'at {pct}%': 'на {pct}%',
+  'Not played': 'Не сыграно',
+  'No full run yet': 'Ещё не сыграно целиком',
 };

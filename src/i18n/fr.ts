@@ -410,4 +410,7 @@ export const fr: Dict = {
   'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.': 'Les rudiments de base sont ceux par lesquels commencent les professeurs de batterie. Le nombre à côté d’un rudiment est le tempo le plus rapide auquel tu l’as joué proprement.',
   'The rest of the PAS sheet': 'Le reste de la liste PAS',
   'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.': 'Seuls les coups sont évalués : un buzz n’a pas de nombre de rebonds fixe, donc les rebonds après un coup sont permis.',
+  'at {pct}%': 'à {pct} %',
+  'Not played': 'Pas encore joué',
+  'No full run yet': 'Pas encore jouée en entier',
 };

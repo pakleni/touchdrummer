@@ -426,4 +426,7 @@ export const en = {
   'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.': 'The core rudiments are the ones drum kit teachers start with. The number next to a rudiment is the fastest tempo you have played it cleanly at.',
   'The rest of the PAS sheet': 'The rest of the PAS sheet',
   'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.': 'Only the strokes are judged: a buzz has no set number of bounces, so any bounces after a stroke are allowed.',
+  'at {pct}%': 'at {pct}%',
+  'Not played': 'Not played',
+  'No full run yet': 'No full run yet',
 };
