@@ -62,8 +62,9 @@
   --radius-s: 4px;
   --radius: 5px;
   --radius-l: 6px;
-  --lift: none;
-  --lift-hi: none;
+  /* No shadow, written as an invisible one so it stays valid where it is listed with another shadow. */
+  --lift: 0 0 #0000;
+  --lift-hi: 0 0 #0000;
   /* How far below the top of the window a sticky strip sits, clear of the top bar; and above the bottom, clear of the tab bar. */
   --sticky-top: 4.6rem;
   --sticky-bottom: 0px;
@@ -116,8 +117,9 @@
     --t-locked: #242423;
     --t-new: #3b3b3a;
     --pad-mix: 80%;
-    --lift: none;
-    --lift-hi: none;
+    /* No shadow, written as an invisible one so it stays valid where it is listed with another shadow. */
+    --lift: 0 0 #0000;
+    --lift-hi: 0 0 #0000;
   }
 }
 :root[data-theme="dark"] {
@@ -162,8 +164,9 @@
   --t-locked: #242423;
   --t-new: #3b3b3a;
   --pad-mix: 80%;
-  --lift: none;
-  --lift-hi: none;
+  /* No shadow, written as an invisible one so it stays valid where it is listed with another shadow. */
+  --lift: 0 0 #0000;
+  --lift-hi: 0 0 #0000;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
