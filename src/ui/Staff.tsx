@@ -80,7 +80,7 @@ const loadVexFlow = () =>
 function draw(vf: VF, host: HTMLDivElement, shown: { index: number; bar: Bar }[], pixels: number, perRow: number, gap: number, rowH: number): Geometry {
   const { Renderer, Stave, StaveNote, Voice, Formatter, Beam, Tuplet, Dot, Articulation, Annotation, Parenthesis, ModifierPosition, GraceNote, GraceNoteGroup } = vf;
   host.replaceChildren();
-  const ink = getComputedStyle(host).getPropertyValue('--notation').trim() || '#191919';
+  const ink = getComputedStyle(host).getPropertyValue('--notation').trim() || '#21201c';
   const inked = { fillStyle: ink, strokeStyle: ink };
   const renderer = new Renderer(host, Renderer.Backends.SVG);
   const scale = scaleFor(perRow);

@@ -80,7 +80,7 @@ function PracticeCalendar({ progress, goalMinutes }: { progress: Progress; goalM
   return (
     <section class="panel">
       <h2>{t('Practice calendar')}</h2>
-      <p class="muted small">{t('Darker days came closer to your daily goal.')}</p>
+      <p class="muted small">{t('Stronger colour means closer to your daily goal.')}</p>
       <div class="calendar" role="img" aria-label={`${t('Practice calendar')}: ${t('Days practised: {n}', { n: practised })}`}>
         <div class="cal-days" aria-hidden="true">
           <span />

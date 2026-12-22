@@ -284,7 +284,7 @@ export const ar: Dict = {
   'Press a key…': 'اضغط مفتاحًا…',
   'Restore default keys': 'استعادة المفاتيح الافتراضية',
   'Practice calendar': 'تقويم التدريب',
-  'Darker days came closer to your daily goal.': 'الأيام الأغمق كانت أقرب إلى هدفك اليومي.',
+  'Stronger colour means closer to your daily goal.': 'كلما كان اللون أقوى، كنت أقرب إلى هدفك اليومي.',
   'No practice': 'لا تدريب',
   'Days practised: {n}': 'أيام التدريب: {n}',
   'Days practised': 'أيام التدريب',

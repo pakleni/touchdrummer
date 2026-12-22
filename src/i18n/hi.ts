@@ -279,7 +279,7 @@ export const hi: Dict = {
   'Press a key…': 'कोई कुंजी दबाएँ…',
   'Restore default keys': 'डिफ़ॉल्ट कुंजियाँ बहाल करें',
   'Practice calendar': 'अभ्यास कैलेंडर',
-  'Darker days came closer to your daily goal.': 'गहरे रंग के दिन आपके दैनिक लक्ष्य के ज़्यादा करीब थे।',
+  'Stronger colour means closer to your daily goal.': 'रंग जितना गाढ़ा, आपके दैनिक लक्ष्य के उतना करीब।',
   'No practice': 'अभ्यास नहीं',
   'Days practised: {n}': 'अभ्यास के दिन: {n}',
   'Days practised': 'अभ्यास के दिन',

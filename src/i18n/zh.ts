@@ -273,7 +273,7 @@ export const zh: Dict = {
   'Press a key…': '请按一个键…',
   'Restore default keys': '恢复默认按键',
   'Practice calendar': '练习日历',
-  'Darker days came closer to your daily goal.': '颜色越深，越接近你的每日目标。',
+  'Stronger colour means closer to your daily goal.': '颜色越浓，越接近你的每日目标。',
   'No practice': '没有练习',
   'Days practised: {n}': '练习天数：{n}',
   'Days practised': '练习天数',

@@ -286,7 +286,7 @@ export const de: Dict = {
   'Press a key…': 'Taste drücken…',
   'Restore default keys': 'Standardtasten wiederherstellen',
   'Practice calendar': 'Übungskalender',
-  'Darker days came closer to your daily goal.': 'Dunklere Tage lagen näher an deinem Tagesziel.',
+  'Stronger colour means closer to your daily goal.': 'Je kräftiger die Farbe, desto näher warst du an deinem Tagesziel.',
   'No practice': 'Nicht geübt',
   'Days practised: {n}': 'Geübte Tage: {n}',
   'Days practised': 'Geübte Tage',
