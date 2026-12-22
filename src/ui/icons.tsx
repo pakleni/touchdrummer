@@ -143,6 +143,8 @@ const NAV: Record<string, JSX.Element> = {
     </>
   ),
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
+  download: <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />,
+  trash: <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2l.9-12.2M10 10.5v5.5M14 10.5v5.5" />,
   shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
 };
 
@@ -150,6 +152,21 @@ export function NavIcon({ page }: { page: string }) {
   return (
     <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {NAV[page]}
+    </svg>
+  );
+}
+
+/** The mark: a drum seen from above, its head inside the rim and six tension rods around it. */
+export function Logo() {
+  const lugs = [0, 60, 120, 180, 240, 300];
+  return (
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <circle class="logo-rim" cx="16" cy="16" r="12.5" />
+      <circle class="logo-head" cx="16" cy="16" r="8.6" />
+      <circle class="logo-dot" cx="16" cy="16" r="2.4" />
+      {lugs.map((a) => (
+        <rect key={a} class="logo-lug" x="15" y="1.2" width="2" height="3.6" rx="1" transform={`rotate(${a} 16 16)`} />
+      ))}
     </svg>
   );
 }

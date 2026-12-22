@@ -5,8 +5,8 @@ import { t } from '../i18n/index.ts';
 
 export const clampBpm = (v: number) => Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(v) || MIN_BPM));
 
-export function BpmStepper(props: { value: number; onChange: (v: number) => void; disabled?: boolean }) {
-  const { value, onChange, disabled } = props;
+export function BpmStepper(props: { value: number; onChange: (v: number) => void; disabled?: boolean; big?: boolean }) {
+  const { value, onChange, disabled, big } = props;
   const set = (v: number) => onChange(clampBpm(v));
   // What is being typed, so a re-render in the middle of typing doesn't wipe it.
   const [draft, setDraft] = useState<string | null>(null);
@@ -15,7 +15,7 @@ export function BpmStepper(props: { value: number; onChange: (v: number) => void
     setDraft(null);
   };
   return (
-    <div class="stepper" role="group" aria-label={t('Tempo')}>
+    <div class={`stepper ${big ? 'big' : ''}`} role="group" aria-label={t('Tempo')}>
       <button type="button" disabled={disabled} onClick={() => set(value - 5)} aria-label={t('Tempo down 5')}>−</button>
       <label>
         <input
@@ -171,4 +171,9 @@ export function TitleField({ id, value, label, max, onRename }: { id: string; va
       }}
     />
   );
+}
+
+/** Where the code lives: under the account in the column, and at the end of Settings where there is no column. */
+export function SourceLink() {
+  return <a class="source" href="https://github.com/pakleni/touchdrummer" target="_blank" rel="noreferrer">{t('Source on GitHub')}</a>;
 }

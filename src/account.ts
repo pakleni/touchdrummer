@@ -110,12 +110,17 @@ declare global {
 }
 
 let loading: Promise<GoogleId> | null = null;
-/** Google's script, loaded once. Rejects if it can't be reached, and tries again next time. */
-export function loadGoogle(): Promise<GoogleId> {
+/**
+ * Google's script, loaded once. Rejects if it can't be reached, and tries again next time.
+ * Its button speaks the language the script was loaded in (the button's own `locale` is ignored, and without
+ * one Google goes by where the person is), so the app's language goes with it; a later change of language
+ * reaches the button on the next page load.
+ */
+export function loadGoogle(language: string): Promise<GoogleId> {
   loading ??= new Promise<GoogleId>((resolve, reject) => {
     if (window.google) return resolve(window.google.accounts.id);
     const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
+    script.src = `https://accounts.google.com/gsi/client?hl=${encodeURIComponent(language)}`;
     script.async = true;
     script.onload = () => (window.google ? resolve(window.google.accounts.id) : reject(new Error('Google sign-in did not load')));
     script.onerror = () => reject(new Error('Google sign-in did not load'));

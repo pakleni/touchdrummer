@@ -113,7 +113,10 @@ function Delta({ now, before }: { now: number; before: number | undefined }) {
   return <span class={`delta ${d > 0 ? 'up' : 'down'}`}>({d > 0 ? '↑' : '↓'}{Math.abs(d)}%)</span>;
 }
 
-/** Where you stand, at the top of the practice page: tempo, accuracy, every skill and the daily goal. */
+/** "Tempo:" as a heading over its figure: the label without the colon the language puts after it. */
+export const bare = (label: string) => label.replace(/\s*[:：]\s*$/, '');
+
+/** Where you stand, at the top of the practice page: the skill the lesson is built around, the tempo, how it went lately, and every skill. */
 export function Metrics({ focus, running }: { focus: string; running: boolean }) {
   const { progress, settings } = useStore();
   const states = elementStates(progress, progress.tempo, settings.toleranceMs);
@@ -127,66 +130,84 @@ export function Metrics({ focus, running }: { focus: string; running: boolean })
   const focused = states.find((s) => s.id === focus);
   const goal = settings.dailyGoalMinutes * 60;
   const done = secondsToday(progress);
+  const status = !focused
+    ? ''
+    : focused.bars === 0
+      ? t('not played at {bpm} BPM yet', { bpm: progress.tempo })
+      : focused.state === 'mastered'
+        ? t('Mastered at {bpm} BPM.', { bpm: focused.masteredAt! })
+        : (reasons(focused, settings.toleranceMs, progress.tempo)[0] ?? '');
 
   return (
-    <dl class="metrics">
-      <dt>{t('Tempo:')}</dt>
-      <dd>
-        <BpmStepper value={progress.tempo} disabled={running} onChange={(tempo) => store.progress((p) => ({ ...p, tempo }))} />
-      </dd>
+    <div class="deck metrics">
+      <div class="deck-top">
+        <section class="deck-focus" aria-label={bare(t('Focus:'))}>
+          <span class="eyebrow">{bare(t('Focus:'))}</span>
+          {focused ? (
+            <div class="focus-row">
+              <span class={`skill big ${tone(focused)}`} aria-hidden="true"><ElementIcon id={focus} /></span>
+              <div class="focus-text">
+                <strong class="focus-name">{tx(elementById(focus)?.name ?? '')}</strong>
+                <span class="focus-status">{status}</span>
+              </div>
+            </div>
+          ) : null}
+        </section>
 
-      <dt>{t('Metrics:')}</dt>
-      <dd class="figures">
-        {last ? (
-          <>
-            <span class="hover-wrap" tabIndex={0}>
-              {t('Accuracy:')} <strong>{percent(last.accuracy)}</strong> <Delta now={last.accuracy} before={history.at(-2)?.accuracy} />
-              <span class="hover-card" role="tooltip">
-                <span class="card-chart-label">{tn('Accuracy, last {n} lessons', Math.min(history.length, CHART_LESSONS))}</span>
-                <Sparkline values={history.slice(-CHART_LESSONS).map((h) => Math.round(h.accuracy * 100))} label={t('Accuracy by lesson')} />
-                <span class="muted small">{t('Best {best}, average of the last {n} {avg}', { best: percent(Math.max(...history.map((h) => h.accuracy))), n: recent.length, avg: percent(average) })}</span>
-              </span>
-            </span>
-            <span>{t('Last {n}:', { n: recent.length })} <strong>{percent(average)}</strong></span>
-            <span>{t('Lessons:')} <strong>{progress.lessons}</strong></span>
-            <span title={t('Best: {n}', { n: bestStreak(progress) })}>{t('Streak:')} <strong data-testid="streak">{run}</strong></span>
-          </>
-        ) : (
-          <span class="muted">{t('Play a lesson to see your accuracy.')}</span>
-        )}
-      </dd>
+        <dl class="deck-figures">
+          <div class="figure">
+            <dt>{t('Accuracy')}</dt>
+            <dd>
+              {last ? (
+                <span class="hover-wrap" tabIndex={0}>
+                  <strong class="figure-value">{percent(last.accuracy)}</strong> <Delta now={last.accuracy} before={history.at(-2)?.accuracy} />
+                  <span class="hover-card" role="tooltip">
+                    <span class="card-chart-label">{tn('Accuracy, last {n} lessons', Math.min(history.length, CHART_LESSONS))}</span>
+                    <Sparkline values={history.slice(-CHART_LESSONS).map((h) => Math.round(h.accuracy * 100))} label={t('Accuracy by lesson')} />
+                    <span class="muted small">{t('Best {best}, average of the last {n} {avg}', { best: percent(Math.max(...history.map((h) => h.accuracy))), n: recent.length, avg: percent(average) })}</span>
+                    <span class="hover-facts">
+                      <span>{bare(t('Last {n}:', { n: recent.length }))} <strong>{percent(average)}</strong></span>
+                      <span>{bare(t('Lessons:'))} <strong>{progress.lessons}</strong></span>
+                    </span>
+                  </span>
+                </span>
+              ) : (
+                <span class="figure-empty">{t('Play a lesson to see your accuracy.')}</span>
+              )}
+            </dd>
+          </div>
+          {last && (
+            <div class="figure" title={t('Best: {n}', { n: bestStreak(progress) })}>
+              <dt>{bare(t('Streak:'))}</dt>
+              <dd><strong class="figure-value" data-testid="streak">{run}</strong></dd>
+            </div>
+          )}
+          <div class={`figure daily ${done >= goal ? 'met' : ''}`}>
+            <dt>{t('Daily goal')}</dt>
+            <dd>
+              <span class="daily-text">{tn('{done}/{goal} minutes', settings.dailyGoalMinutes, { done: Math.floor(done / 60), goal: settings.dailyGoalMinutes })}</span>
+              <span class="meter"><i style={{ width: `${Math.min(100, (done / goal) * 100)}%` }} /></span>
+            </dd>
+          </div>
+        </dl>
 
-      <dt>{t('Skills:')}</dt>
-      <dd>
+        <section class="deck-tempo" aria-label={t('Tempo')}>
+          <span class="eyebrow">{t('Tempo')}</span>
+          <BpmStepper value={progress.tempo} disabled={running} big onChange={(tempo) => store.progress((p) => ({ ...p, tempo }))} />
+        </section>
+      </div>
+
+      <section class="deck-skills" aria-label={bare(t('Skills:'))}>
+        <div class="deck-skills-head">
+          <span class="eyebrow">{bare(t('Skills:'))}</span>
+          <span class="deck-skills-count">{t('{open} of {total} skills open, {mastered} mastered at {bpm} BPM', { open, total: ELEMENTS.length, mastered, bpm: progress.tempo })}</span>
+        </div>
         <ul class="skills" aria-label={t('{open} of {total} skills open, {mastered} mastered at {bpm} BPM', { open, total: ELEMENTS.length, mastered, bpm: progress.tempo })}>
           {ELEMENTS.map((e, i) => (
             <SkillTile key={e.id} info={states[i]!} current={e.id === focus} end={i >= ELEMENTS.length / 2} />
           ))}
         </ul>
-      </dd>
-
-      {focused && (
-        <>
-          <dt>{t('Focus:')}</dt>
-          <dd class="focus-row">
-            <span class={`skill ${tone(focused)}`} aria-hidden="true"><ElementIcon id={focus} /></span>
-            <strong>{tx(elementById(focus)?.name ?? '')}</strong>
-            <span class="muted">
-              {focused.bars === 0
-                ? t('not played at {bpm} BPM yet', { bpm: progress.tempo })
-                : focused.state === 'mastered'
-                  ? t('Mastered at {bpm} BPM.', { bpm: focused.masteredAt! })
-                  : (reasons(focused, settings.toleranceMs, progress.tempo)[0] ?? '')}
-            </span>
-          </dd>
-        </>
-      )}
-
-      <dt>{t('Daily goal:')}</dt>
-      <dd class={`daily ${done >= goal ? 'met' : ''}`}>
-        <span>{tn('{done}/{goal} minutes', settings.dailyGoalMinutes, { done: Math.floor(done / 60), goal: settings.dailyGoalMinutes })}</span>
-        <span class="meter"><i style={{ width: `${Math.min(100, (done / goal) * 100)}%` }} /></span>
-      </dd>
-    </dl>
+      </section>
+    </div>
   );
 }

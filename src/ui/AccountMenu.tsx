@@ -38,27 +38,6 @@ export function AccountMenu() {
   const tone: Tone = !signedIn ? 'out' : state.status === 'conflict' ? 'choose' : state.status === 'error' ? 'off' : state.status === 'syncing' ? 'busy' : 'ok';
   const status = { out: '', ok: t('Synced'), busy: t('Syncing…'), off: t('Not synced'), choose: t('Choose which to keep') }[tone];
 
-  // On a wide screen the menu is fixed in the corner, so it is set just above the chip; in the top bar it follows the chip by itself.
-  // (It fades in, so the first frame before it is placed isn't seen.)
-  useEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const menu = pop.current;
-      const button = chip.current;
-      if (!menu || !button) return;
-      if (getComputedStyle(menu).position !== 'fixed') {
-        menu.style.right = menu.style.bottom = '';
-        return;
-      }
-      const box = button.getBoundingClientRect();
-      menu.style.right = `${Math.max(8, window.innerWidth - box.right)}px`;
-      menu.style.bottom = `${window.innerHeight - box.top + 8}px`;
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [open, signedIn]);
-
   // Ask who is signed in only when the menu is opened (a device that never signed in is not asked at all).
   useEffect(() => {
     if (open) void accounts.refresh();
@@ -94,7 +73,7 @@ export function AccountMenu() {
     const holder = google.current;
     if (!open || account.status !== 'out' || !holder) return;
     let live = true;
-    loadGoogle()
+    loadGoogle(googleLocale(language))
       .then((api) => {
         if (!live) return;
         api.initialize({

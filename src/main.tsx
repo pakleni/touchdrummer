@@ -6,7 +6,7 @@ import { store } from './store.ts';
 import { startSync } from './sync.ts';
 import { report } from './usage.ts';
 import { App } from './ui/App.tsx';
-import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/bricolage-grotesque/standard.css';
 import './ui/styles.css';
 
 // Set before any component redraws, so the notation picks up the new colours.

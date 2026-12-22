@@ -17,10 +17,9 @@ export function LineChart({ title, values, labels, domain, unit = '' }: { title:
   const shown = hover ?? values.length - 1;
   return (
     <figure class="chart">
-      <figcaption>
-        {title}
-        <span class="muted">{hover === null ? '' : `${labels[hover]}: ${values[hover]}${unit}`}</span>
-      </figcaption>
+      {/* The section around the chart names it; the caption only reads out the lesson under the pointer. */}
+      <figcaption class="sr-only">{title}</figcaption>
+      <p class="chart-readout muted" aria-hidden="true">{hover === null ? '\u00a0' : `${labels[hover]}: ${values[hover]}${unit}`}</p>
       {values.length === 0 ? (
         <p class="muted">{t('Nothing yet.')}</p>
       ) : (
@@ -36,6 +35,12 @@ export function LineChart({ title, values, labels, domain, unit = '' }: { title:
           }}
           onMouseLeave={() => setHover(null)}
         >
+          <defs>
+            <linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop class="fill-top" offset="0" />
+              <stop class="fill-end" offset="1" />
+            </linearGradient>
+          </defs>
           {[lo, (lo + hi) / 2, hi].map((v) => (
             <g key={v}>
               <line class="gridline" x1={left} x2={W - right} y1={y(v)} y2={y(v)} />
@@ -45,6 +50,7 @@ export function LineChart({ title, values, labels, domain, unit = '' }: { title:
           <text class="tick" x={left} y={H - 5}>{t('oldest')}</text>
           <text class="tick" x={W - right} y={H - 5} text-anchor="end">{t('latest')}</text>
           {hover !== null && <line class="axis" x1={x(hover)} x2={x(hover)} y1={top} y2={bottom} />}
+          {values.length > 1 && <polygon class="area" points={`${x(0)},${bottom} ${values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} ${x(values.length - 1)},${bottom}`} />}
           <polyline class="line" points={values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
           <circle class="dot" cx={x(shown)} cy={y(values[shown]!)} r={4.5} />
           <text class="value" x={x(values.length - 1) + 9} y={y(values.at(-1)!) + 4}>{values.at(-1)}{unit}</text>

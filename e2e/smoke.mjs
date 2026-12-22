@@ -482,7 +482,7 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
 
     // ---- Keys can be remapped -----------------------------------------------------------------
     await keys.getByRole('link', { name: 'Settings' }).click();
-    await keys.getByText('Advanced').click();
+    await keys.getByText('Keyboard keys').click();
     const kickRow = keys.getByTestId('keys').getByRole('row', { name: /Kick/ });
     // F moves from snare to kick, and Space, which would also click a button, can be learned.
     for (const [row, key] of [[kickRow, 'f'], [keys.getByTestId('keys').getByRole('row', { name: /Snare/ }), 'Space']]) {
@@ -509,7 +509,7 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     const device = multi.getByTestId('device');
       const pick = (id) => multi.locator('label.field', { hasText: 'Listen to' }).locator('select').selectOption(id);
     const monitor = async () => multi.getByTestId('monitor').textContent();
-    await multi.getByText('Advanced').click();
+    await multi.getByText('Pad mapping').click();
     await device.getByText('Kit A +1').waitFor();
     await pick('B');
     await multi.evaluate(() => window.__from(0));
@@ -690,7 +690,7 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     });
     // Google's script stands in for itself: a button that hands over a token.
     let googleLoads = 0;
-    await acct.route('https://accounts.google.com/gsi/client', (route) => {
+    await acct.route(/^https:\/\/accounts\.google\.com\/gsi\/client\b/, (route) => {
       googleLoads++;
       return route.fulfill({
         contentType: 'text/javascript',

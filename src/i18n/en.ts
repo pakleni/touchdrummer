@@ -17,6 +17,7 @@ export const en = {
   'Exit fullscreen': 'Exit fullscreen',
   Language: 'Language',
   'Source on GitHub': 'Source on GitHub',
+  Pages: 'Pages',
 
   // Kit pieces
   Crash: 'Crash',
@@ -72,12 +73,8 @@ export const en = {
     'Your browser blocked the sound. Click Start with the mouse once to allow it.',
 
   // Metrics and skill cards
-  'Tempo:': 'Tempo:',
-  'Metrics:': 'Metrics:',
   'Skills:': 'Skills:',
   'Focus:': 'Focus:',
-  'Daily goal:': 'Daily goal:',
-  'Accuracy:': 'Accuracy:',
   'Last {n}:': 'Last {n}:',
   'Lessons:': 'Lessons:',
   'Accuracy by lesson': 'Accuracy by lesson',
@@ -125,9 +122,6 @@ export const en = {
 
   // Note bar
   "That pad (note {note}) isn't assigned. Set it up in Settings.": "That pad (note {note}) isn't assigned. Set it up in Settings.",
-  replay: 'replay',
-  'next lesson': 'next lesson',
-  listen: 'listen',
   'No kit found, so the keyboard plays the drums': 'No kit found, so the keyboard plays the drums',
   'Drum kit on a five-line staff': 'Drum kit on a five-line staff',
 
@@ -163,7 +157,6 @@ export const en = {
   'Click to lock by hand.': 'Click to lock by hand.',
   manual: 'manual',
   'Finish a lesson and your accuracy shows up here.': 'Finish a lesson and your accuracy shows up here.',
-  '(current)': '(current)',
   'Accuracy over time': 'Accuracy over time',
   Show: 'Show',
   'All lessons': 'All lessons',
@@ -182,6 +175,7 @@ export const en = {
   'Pad buttons': 'Pad buttons',
   'Between lessons, these pads work as buttons. With no kit, the same keys on the keyboard do.':
     'Between lessons, these pads work as buttons. With no kit, the same keys on the keyboard do.',
+  Sound: 'Sound',
   'Pad mapping': 'Pad mapping',
   'Last hit: {pad}': 'Last hit: {pad}',
   unassigned: 'unassigned',
@@ -296,7 +290,6 @@ export const en = {
   'Best: {n}': 'Best: {n}',
   '{n} lessons in a row without mistakes': '{n} lessons in a row without mistakes',
   '{n} lessons in a row without mistakes|one': '{n} lesson in a row without mistakes',
-  'Streak: {n} lessons in a row without mistakes, best {best}.': 'Streak: {n} lessons in a row without mistakes, best {best}.',
   'Every skill is mastered at {bpm} BPM.': 'Every skill is mastered at {bpm} BPM.',
   'Try {bpm} BPM': 'Try {bpm} BPM',
   'Mastery at {bpm} BPM': 'Mastery at {bpm} BPM',
@@ -311,6 +304,7 @@ export const en = {
   'Darker days came closer to your daily goal.': 'Darker days came closer to your daily goal.',
   'No practice': 'No practice',
   'Days practised: {n}': 'Days practised: {n}',
+  'Days practised': 'Days practised',
   'Move to the high tom early and play it as relaxed as the snare, right hand first.': 'Move to the high tom early and play it as relaxed as the snare, right hand first.',
   'Walk from the high tom down to the mid tom, alternating hands without rushing.': 'Walk from the high tom down to the mid tom, alternating hands without rushing.',
   'Turn from the hips to reach the floor tom, and keep your hands alternating.': 'Turn from the hips to reach the floor tom, and keep your hands alternating.',
@@ -359,8 +353,6 @@ export const en = {
   'Counted in 32nd notes, as the song is written': 'Counted in 32nd notes, as the song is written',
   'Some tempos were too slow or too fast to write, and were brought to the nearest that can be.': 'Some tempos were too slow or too fast to write, and were brought to the nearest that can be.',
   'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.': 'Click a bar on the staff to practise just that one. Shift-click another to take everything in between.',
-  'Bars {a} to {b}.': 'Bars {a} to {b}.',
-  'Bar {n}.': 'Bar {n}.',
   'Play again': 'Play again',
   '{name}, time {n} of {m}': '{name}, time {n} of {m}',
   '{pct} accurate · {clean} of {total} bars clean': '{pct} accurate · {clean} of {total} bars clean',
@@ -427,8 +419,6 @@ export const en = {
   'Best clean tempo: {bpm} BPM': 'Best clean tempo: {bpm} BPM',
   'Not played cleanly yet': 'Not played cleanly yet',
   'Randomize pads': 'Randomize pads',
-  '{bpm} BPM faster after every {n} clean bars in a row': '{bpm} BPM faster after every {n} clean bars in a row',
-  'Speed up': 'Speed up',
   'Each hand has its own pad, so the sticking counts: a stroke with the wrong hand lands on the wrong pad.': 'Each hand has its own pad, so the sticking counts: a stroke with the wrong hand lands on the wrong pad.',
   'One bar, looped until you stop.': 'One bar, looped until you stop.',
   'Recent bars': 'Recent bars',

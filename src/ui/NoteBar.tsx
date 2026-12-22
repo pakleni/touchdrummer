@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { INSTRUMENT_NAMES, type Instrument } from '../core/music.ts';
 import { hits, isFirefox, keyFor, kitsInUse } from '../input/input.ts';
 import { t, tx } from '../i18n/index.ts';
-import { useStore } from '../store.ts';
 import { useMidi } from './useMidi.ts';
 
 /** y for each piece: the standard drum notation key, spaced half a staff step (8 px) apart. */
@@ -26,7 +25,6 @@ const NOTICE_MS = 4000;
  * A piece lights up when you hit it. Without a kit it shows which key plays what.
  */
 export function NoteBar() {
-  const { settings } = useStore();
   const midi = useMidi();
   const keyboard = kitsInUse(midi).length === 0;
   const noKit = midi.inputs.length === 0;
@@ -65,8 +63,6 @@ export function NoteBar() {
     [],
   );
 
-  const button = (i: Instrument) => (keyboard ? keyFor(i) : tx(INSTRUMENT_NAMES[i]));
-
   return (
     <div class="notebar" data-testid="notebar">
       <svg viewBox="0 0 744 196" role="img" aria-label={t('Drum kit on a five-line staff')}>
@@ -93,9 +89,6 @@ export function NoteBar() {
       <p class="notebar-help" role="status">
         {notice || (
           <>
-            <span><strong>{button(settings.padRetry)}</strong> {t('replay')}</span>
-            <span><strong>{button(settings.padNext)}</strong> {t('next lesson')}</span>
-            <span><strong>{button(settings.padListen)}</strong> {t('listen')}</span>
             {noKit && <span>{t('No kit found, so the keyboard plays the drums')}</span>}
             {noKit && isFirefox && <span>{t('Firefox needs a restart to find a newly plugged-in kit')}</span>}
           </>
