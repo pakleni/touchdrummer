@@ -30,8 +30,8 @@
   --series: #b64103;
   --good: #017c6d;
   --off: #8f6a00;
-  --miss: #d01b5c;
-  /* Timing feedback, told apart by more than red and green: teal on time, ochre late, pink missed, purple extra. */
+  --miss: #c0174a;
+  /* Timing feedback, told apart by more than red and green: teal on time, ochre late, crimson missed, purple extra. */
   --extra: #7d3cc1;
   /* Unused until early and late are graded apart. */
   --early: #437fd6;
@@ -52,7 +52,7 @@
   /* Skill tiles, from locked to mastered. */
   --t-locked: #e7e6e4;
   --t-new: #fdfdfc;
-  --t-weak: #fc9eb1;
+  --t-weak: #ef7f84;
   --t-fair: #fec8a1;
   --t-good: #b3e3d9;
   --t-mastered: #60bbaa;
@@ -95,7 +95,7 @@
     --series: #ff801f;
     --good: #6ae6be;
     --off: #fcd513;
-    --miss: #ef8394;
+    --miss: #ff4d5e;
     --extra: #c082f0;
     --early: #8dbeff;
     --focus: #70b8ff;
@@ -109,7 +109,7 @@
     --tom2: #d37aa1;
     --floor: #b077b3;
     --kick: #db664d;
-    --t-weak: #df929c;
+    --t-weak: #dd7f7a;
     --t-fair: #d7bd52;
     --t-good: #93ccb7;
     --t-mastered: #3eaf8d;
@@ -142,7 +142,7 @@
   --series: #ff801f;
   --good: #6ae6be;
   --off: #fcd513;
-  --miss: #ef8394;
+  --miss: #ff4d5e;
   --extra: #c082f0;
   --early: #8dbeff;
   --focus: #70b8ff;
@@ -156,7 +156,7 @@
   --tom2: #d37aa1;
   --floor: #b077b3;
   --kick: #db664d;
-  --t-weak: #df929c;
+  --t-weak: #dd7f7a;
   --t-fair: #d7bd52;
   --t-good: #93ccb7;
   --t-mastered: #3eaf8d;
@@ -384,7 +384,8 @@ body[data-playing] .deck { opacity: 0.3; }
 /* A locked skill is still to come, not broken: the same tile, faded back. */
 .skill.locked { --tile: var(--t-locked); color: var(--faint); box-shadow: none; }
 .skill.locked .element-icon { opacity: 0.6; }
-.skill.current { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); z-index: 1; }
+/* The skill the lesson is built around: a ring 3px out, inside the 4px gap, so it never touches the next tile. */
+.skill.current { box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--accent); z-index: 1; }
 .skill.big { width: 3.4rem; height: 3.7rem; border-radius: var(--radius); flex: none; }
 .skill.big .element-icon svg { width: 1.95rem; height: 1.95rem; }
 .skill.big .element-icon b { font-size: 0.72rem; }
