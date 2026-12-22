@@ -295,7 +295,7 @@ export const ru: Dict = {
   'Press a key…': 'Нажмите клавишу…',
   'Restore default keys': 'Вернуть клавиши по умолчанию',
   'Practice calendar': 'Календарь занятий',
-  'Darker days came closer to your daily goal.': 'Чем темнее день, тем ближе он был к вашей дневной цели.',
+  'Stronger colour means closer to your daily goal.': 'Чем ярче цвет, тем ближе вы были к дневной цели.',
   'No practice': 'Занятий не было',
   'Days practised: {n}': 'Дней с занятиями: {n}',
   'Days practised': 'Дней с занятиями',

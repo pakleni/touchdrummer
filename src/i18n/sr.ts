@@ -293,7 +293,7 @@ export const sr: Dict = {
   'Press a key…': 'Pritisni taster…',
   'Restore default keys': 'Vrati podrazumevane tastere',
   'Practice calendar': 'Kalendar vežbanja',
-  'Darker days came closer to your daily goal.': 'Tamniji dani bili su bliži tvom dnevnom cilju.',
+  'Stronger colour means closer to your daily goal.': 'Što je boja jača, to si bio bliže dnevnom cilju.',
   'No practice': 'Bez vežbanja',
   'Days practised: {n}': 'Dani vežbanja: {n}',
   'Days practised': 'Dani vežbanja',

@@ -279,7 +279,7 @@ export const ur: Dict = {
   'Press a key…': 'کوئی کلید دبائیں…',
   'Restore default keys': 'پہلے سے طے شدہ کلیدیں بحال کریں',
   'Practice calendar': 'مشق کا کیلنڈر',
-  'Darker days came closer to your daily goal.': 'گہرے دن آپ کے روزانہ ہدف کے زیادہ قریب تھے۔',
+  'Stronger colour means closer to your daily goal.': 'رنگ جتنا نمایاں، آپ کے روزانہ ہدف کے اتنا قریب۔',
   'No practice': 'مشق نہیں',
   'Days practised: {n}': 'مشق کے دن: {n}',
   'Days practised': 'مشق کے دن',

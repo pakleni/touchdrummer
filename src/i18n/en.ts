@@ -301,7 +301,7 @@ export const en = {
   'Press a key…': 'Press a key…',
   'Restore default keys': 'Restore default keys',
   'Practice calendar': 'Practice calendar',
-  'Darker days came closer to your daily goal.': 'Darker days came closer to your daily goal.',
+  'Stronger colour means closer to your daily goal.': 'Stronger colour means closer to your daily goal.',
   'No practice': 'No practice',
   'Days practised: {n}': 'Days practised: {n}',
   'Days practised': 'Days practised',
