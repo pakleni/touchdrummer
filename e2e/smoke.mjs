@@ -877,7 +877,8 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     await devF.goto(url + '#songs');
     await until('the song arriving on a new device', async () => JSON.parse((await devF.evaluate(() => localStorage.getItem('touchdrummer-songs'))) ?? '[]').length === 1);
     await devF.locator('.song-list').waitFor();
-    await devF.getByRole('button', { name: 'Delete' }).click();
+    await devF.getByRole('button', { name: /^More for / }).click();
+    await devF.getByRole('menuitem', { name: 'Delete' }).click();
     await until('the deletion reaching the account', () => cloud.data?.songs === undefined);
     step('a song can be imported, bars picked and listened to, and it follows the account');
 

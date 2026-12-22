@@ -24,6 +24,7 @@ const base: Settings = {
   debounceMs: 15,
   theme: 'system',
   language: 'auto',
+  songSort: 'recent',
 };
 
 test('good settings pass through and missing ones take their defaults', () => {

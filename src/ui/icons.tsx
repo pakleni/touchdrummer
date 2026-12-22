@@ -144,6 +144,10 @@ const NAV: Record<string, JSX.Element> = {
   ),
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   download: <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />,
+  play: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />,
+  loop: <path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  more: <path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" />,
   trash: <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2l.9-12.2M10 10.5v5.5M14 10.5v5.5" />,
   shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
 };

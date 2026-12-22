@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts';
@@ -7,19 +8,23 @@ import { toleranceAt } from '../core/progress.ts';
 import { type GpProblem, gpToSong } from '../core/gpsong.ts';
 import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
 import { type Played, playOrder, quarterBpm, type Song } from '../core/song.ts';
+import { clock, sectionSpans } from '../core/songinfo.ts';
+import { MAX_SONGS } from '../core/sync.ts';
+import type { Progress } from '../core/progress.ts';
 import { useSetlists } from '../setlists.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
-import { rich, t, tn, tx } from '../i18n/index.ts';
+import { type Key, lang, rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
-import { recordPracticeTime, store, useStore } from '../store.ts';
+import { recordPracticeTime, type Settings, store, useStore } from '../store.ts';
 import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { toast } from './Toasts.tsx';
 import { BackButton, NumberField, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
 import { SetlistPlayer, Setlists } from './Setlist.tsx';
-import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
+import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
+import { BestBadge, SectionStrip, SongThumb } from './SongVisuals.tsx';
 import { useMidi } from './useMidi.ts';
-import { recordSongRun, type SongRun } from '../core/songstats.ts';
+import { hasBest, recordSongRun, type SongRun, type SongStat } from '../core/songstats.ts';
 
 /** Songs: bring your own song as a file, play it through, loop a section. Each song keeps its own record; lesson progress is never touched. */
 
@@ -109,16 +114,238 @@ function midiWarning(w: MidiWarning): string {
   return t('Nothing was on the drum channel (10), so every channel was read as drums.');
 }
 
-/** The library, in the person's own order: a grip on each row drags it to another place, or moves it with the arrow keys. */
-function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) => void }) {
+/** How a song is opened from the library: as it is, started straight away, or with one section looped. */
+export interface SongOpen {
+  play?: boolean;
+  section?: number;
+}
+
+type Sort = Settings['songSort'];
+const SORTS: [Sort, Key][] = [
+  ['recent', 'Recent'],
+  ['title', 'Title'],
+  ['tempo', 'Tempo'],
+  ['best', 'Best'],
+  ['mine', 'Mine'],
+];
+
+/** The library in the order picked: recently played first (the rest in the person's own order), by title, tempo, best run, or as arranged. */
+function sorted(list: Listed[], sort: Sort, stats: Progress['songs'] = {}): Listed[] {
+  const by = (score: (s: Listed) => number) => [...list].sort((a, b) => score(b) - score(a));
+  if (sort === 'recent') return by((s) => stats[s.id]?.last ?? -1);
+  if (sort === 'title') return [...list].sort((a, b) => a.song.title.localeCompare(b.song.title, lang()));
+  if (sort === 'tempo') return [...list].sort((a, b) => a.song.bpm - b.song.bpm);
+  if (sort === 'best') return by((s) => (hasBest(stats[s.id]) ? stats[s.id]!.best : -1));
+  return list;
+}
+
+/** The order to pick, as a group of options: arrow keys move between them, as with radio buttons. */
+function SortControl({ value, onChange }: { value: Sort; onChange: (s: Sort) => void }) {
+  const move = (e: KeyboardEvent) => {
+    const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    const at = SORTS.findIndex(([id]) => id === value);
+    const next = SORTS[(at + by + SORTS.length) % SORTS.length]![0];
+    onChange(next);
+    requestAnimationFrame(() => (e.currentTarget as HTMLElement | null)?.parentElement?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  };
+  return (
+    <div class="sort" role="radiogroup" aria-label={t('Sort songs')}>
+      {SORTS.map(([id, name]) => (
+        <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} onKeyDown={move}>
+          {t(name)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** "Played today", "yesterday", or the date. */
+function playedWhen(at: number): string {
+  const day = (ms: number) => Math.floor((ms - new Date(ms).getTimezoneOffset() * 60_000) / 86_400_000);
+  const ago = day(Date.now()) - day(at);
+  if (ago <= 0) return t('Played today');
+  if (ago === 1) return t('Played yesterday');
+  return t('Played {date}', { date: new Date(at).toLocaleDateString(lang(), { day: 'numeric', month: 'short' }) });
+}
+
+/** The section played least cleanly, to loop next. Null when there is nothing to choose from. */
+function weakestSection(song: Song, stat: SongStat | undefined): number | null {
+  if (song.sections.length < 2) return null;
+  let weakest: number | null = null;
+  stat?.sections?.forEach((level, i) => {
+    if (level !== null && i < song.sections.length && (weakest === null || level < stat.sections![weakest]!)) weakest = i;
+  });
+  return weakest;
+}
+
+/** The song played last, to pick up where it was left: its groove, tempo, best run, and the section to work on. */
+function ContinueHero({ song, stat, onOpen }: { song: Listed; stat: SongStat; onOpen: (id: string, how?: SongOpen) => void }) {
+  const spans = useMemo(() => sectionSpans(song.song), [song.song]);
+  const weakest = weakestSection(song.song, stat);
+  return (
+    <section class="lesson song-hero" aria-label={t('Continue')}>
+      <div class="hero-top">
+        <div class="hero-song">
+          <span class="eyebrow">{t('Continue')} · {playedWhen(stat.last)}</span>
+          <div class="hero-title">
+            <SongThumb bar={song.thumb} />
+            <div class="hero-name">
+              <h2>{song.song.title}</h2>
+              <p class="song-meta">
+                <span class="song-sig">{song.song.time.text}</span>
+                {tn('{n} bars', song.bars)} · {clock(song.seconds)} · {tn('{n} plays', stat.plays)}
+              </p>
+            </div>
+          </div>
+        </div>
+        <dl class="hero-figures">
+          <div class="figure">
+            <dt>{t('Tempo')}</dt>
+            <dd><strong class="figure-value">{Math.round(song.song.bpm)}</strong> <small>BPM</small></dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Best')}</dt>
+            <dd>
+              {hasBest(stat) ? (
+                <>
+                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong> <small>{t('at {pct}%', { pct: Math.round(stat.bestAt) })}</small>
+                </>
+              ) : (
+                <small>{t('No full run yet')}</small>
+              )}
+            </dd>
+          </div>
+        </dl>
+        <div class="hero-actions">
+          <button type="button" class="primary" onClick={() => onOpen(song.id, { play: true })}>
+            <NavIcon page="play" /> {t('Play')}
+          </button>
+          {weakest !== null && (
+            <button type="button" onClick={() => onOpen(song.id, { section: weakest })}>
+              <NavIcon page="loop" /> {t('Loop {name}', { name: song.song.sections[weakest]!.name })}
+            </button>
+          )}
+        </div>
+      </div>
+      {song.song.sections.length > 0 && <SectionStrip song={song.song} spans={spans} levels={stat.sections} size="big" onPick={(i) => onOpen(song.id, { section: i })} />}
+    </section>
+  );
+}
+
+/** A row's less used actions, behind a button so the row keeps its room: a small menu that closes on Escape or a click elsewhere. */
+function RowMenu({ title, children }: { title: string; children: ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      box.current?.querySelector<HTMLElement>('.row-more')?.focus();
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  return (
+    <span class="row-menu" ref={box}>
+      <button type="button" class="row-more" aria-haspopup="menu" aria-expanded={open} aria-label={t('More for {title}', { title })} title={t('More')} onClick={() => setOpen(!open)}>
+        <NavIcon page="more" />
+      </button>
+      {open && (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: picking an item, by click or by Enter on its button, closes the menu.
+        <span class="row-menu-pop" role="menu" onClick={() => setOpen(false)}>
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One song in the library. The whole row opens it; its title is the button the keyboard reaches. */
+function SongRow({ song, stat, at, grip, onOpen, onNudge, onGrab }: {
+  song: Listed;
+  stat: SongStat | undefined;
+  at: number;
+  grip: boolean;
+  onOpen: (id: string, how?: SongOpen) => void;
+  onNudge: (e: KeyboardEvent, id: string, at: number) => void;
+  onGrab: (e: PointerEvent, id: string) => void;
+}) {
+  const spans = useMemo(() => sectionSpans(song.song), [song.song]);
+  const bpm = Math.round(song.song.bpm);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the click is a shortcut for the mouse; the keyboard opens the song with the title button inside.
+    <li
+      data-id={song.id}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer?.setData(SONG_DRAG, song.id);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+      }}
+      onClick={(e) => {
+        // Clicks on the row's own buttons do what those buttons do.
+        if (!(e.target as HTMLElement).closest('button, a, input')) onOpen(song.id);
+      }}
+    >
+      <span class="row-grip">
+        {grip && (
+          <button type="button" class="song-grip" aria-label={t('Move {title}', { title: song.song.title })} title={t('Drag to reorder, or use the arrow keys')} onPointerDown={(e) => onGrab(e, song.id)} onKeyDown={(e) => onNudge(e, song.id, at)}>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+          </button>
+        )}
+      </span>
+      <SongThumb bar={song.thumb} />
+      <span class="row-song">
+        <button type="button" class="song-pick" onClick={() => onOpen(song.id)}>
+          <strong>{song.song.title}</strong>
+        </button>
+        <span class="row-meta">
+          <span class="song-sig">{song.song.time.text}</span>
+          <span>{clock(song.seconds)}</span>
+          <span class="row-meta-bars">{tn('{n} bars', song.bars)}</span>
+          <span class="row-meta-bpm">{bpm} BPM</span>
+        </span>
+      </span>
+      <span class="row-strip"><SectionStrip song={song.song} spans={spans} size="mini" /></span>
+      <span class="row-bpm"><strong>{bpm}</strong> <small>BPM</small></span>
+      <span class="row-best"><BestBadge stat={stat} /></span>
+      <span class="row-end">
+        <button type="button" class="row-play" aria-label={t('Play {title}', { title: song.song.title })} title={t('Play')} onClick={() => onOpen(song.id, { play: true })}>
+          <NavIcon page="play" />
+        </button>
+        <RowMenu title={song.song.title}>
+          <button type="button" role="menuitem" onClick={() => download(song)}>
+            <NavIcon page="download" /> {t('Export')}
+          </button>
+          <button type="button" role="menuitem" class="danger" onClick={() => confirm(t('Delete "{title}"?', { title: song.song.title })) && songs.remove(song.id)}>
+            <NavIcon page="trash" /> {t('Delete')}
+          </button>
+        </RowMenu>
+      </span>
+    </li>
+  );
+}
+
+/** The library as a rack: a row per song, in the order picked. In the person's own order a grip drags a row, or moves it with the arrow keys. */
+function SongList({ list, sort, onOpen }: { list: Listed[]; sort: Sort; onOpen: (id: string, how?: SongOpen) => void }) {
+  const { progress } = useStore();
   /** The song being dragged and the place it would land. */
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
   const host = useRef<HTMLUListElement>(null);
+  const ordered = sorted(list, sort, progress.songs);
   const shown = drag ? (() => {
-    const rest = list.filter((s) => s.id !== drag.id);
-    rest.splice(drag.to, 0, list.find((s) => s.id === drag.id)!);
+    const rest = ordered.filter((s) => s.id !== drag.id);
+    rest.splice(drag.to, 0, ordered.find((s) => s.id === drag.id)!);
     return rest;
-  })() : list;
+  })() : ordered;
+  const mine = sort === 'mine' && list.length > 1;
 
   /** Where a pointer at height `y` would drop the song: after every other row whose middle is above it. */
   const placeAt = (id: string, y: number) =>
@@ -157,34 +384,28 @@ function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) =
   };
 
   return (
-    <ul class={`song-list song-library-list${drag ? ' dragging' : ''}`} ref={host}>
-      {shown.map((s, at) => (
-        <li key={s.id} data-id={s.id} class={drag?.id === s.id ? 'lifted' : undefined}>
-          {list.length > 1 && (
-            <button type="button" class="song-grip" aria-label={t('Move {title}', { title: s.song.title })} title={t('Drag to reorder, or use the arrow keys')} onPointerDown={(e) => grab(e, s.id)} onKeyDown={(e) => nudge(e, s.id, at)}>
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
-            </button>
-          )}
-          <button type="button" class="song-pick" onClick={() => onPicked(s.id)}>
-            <strong>{s.song.title}</strong>
-            <span>{s.song.time.text} · {tempoText(s.song)} · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
-          </button>
-          <span class="row-tools">
-            <button type="button" class="row-tool" aria-label={t('Export')} title={t('Export')} onClick={() => download(s)}>
-              <NavIcon page="download" />
-            </button>
-            <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>
-              <NavIcon page="trash" />
-            </button>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div class={`rack${mine ? ' mine' : ''}`}>
+      <div class="rack-head" aria-hidden="true">
+        <span />
+        <span />
+        <span class="eyebrow">{t('Song')}</span>
+        <span class="eyebrow">{t('Sections')}</span>
+        <span class="eyebrow">{t('Tempo')}</span>
+        <span class="eyebrow">{t('Best')}</span>
+        <span />
+      </div>
+      <ul class={`song-list song-library-list song-rack${drag ? ' dragging' : ''}`} ref={host}>
+        {shown.map((s, at) => (
+          <SongRow key={s.id} song={s} stat={progress.songs?.[s.id]} at={at} grip={mine} onOpen={onOpen} onNudge={nudge} onGrab={grab} />
+        ))}
+      </ul>
+    </div>
   );
 }
 
-function Library({ onPicked }: { onPicked: (id: string) => void }) {
+function Library({ onOpen }: { onOpen: (id: string, how?: SongOpen) => void }) {
   const list = useSongs();
+  const { settings } = useStore();
   const [errors, setErrors] = useState<string[]>([]);
 
   const add = (source: string, name = t('This file'), converted: MidiWarning[] = []) => {
@@ -197,7 +418,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         ...(hard.length ? [t('Some bars need more than two hands or a double pedal: {list}. The strokes no one could reach there do not count as misses.', { list: barList(hard) })] : []),
       ]);
       setErrors([]);
-      onPicked(r.id);
+      onOpen(r.id);
     } else setErrors([t('{name} cannot be used:', { name }), ...r.errors]);
   };
 
@@ -224,7 +445,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
     add(new TextDecoder().decode(bytes), file.name);
   };
 
-  /** A file dragged over the list: highlighted while it is over, opened when it is let go. */
+  /** A file dragged over the library: highlighted while it is over, opened when it is let go. */
   const [over, setOver] = useState(false);
   const holdsFile = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
   const drop = {
@@ -246,9 +467,9 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
   };
 
   /** The one way in: song files, MIDI and Guitar Pro all go through the same picker. */
-  const picker = (
+  const picker = (label: string) => (
     <label class="button" title={t('Song files, MIDI or Guitar Pro (.gp)')}>
-      {t('Import a song')}
+      {label}
       <input
         type="file"
         accept={ACCEPT}
@@ -266,12 +487,16 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
     <section class={`lesson song-library${over ? ' dropping' : ''}`} aria-label={t('Your songs')} {...drop}>
       <div class="song-head">
         <h2>{t('Your songs')}</h2>
-        {list.length > 0 && picker}
+        {list.length > 0 && <span class="song-count">{t('{n} of {max}', { n: list.length, max: MAX_SONGS })}</span>}
+        <span class="song-head-end">
+          {list.length > 1 && <SortControl value={settings.songSort} onChange={(songSort) => store.settings({ songSort })} />}
+          {list.length > 0 && picker(t('Import'))}
+        </span>
       </div>
 
       {list.length === 0 && (
         <div class="song-drop">
-          <p class="song-drop-lead">{rich('Drop a song here, or {button}', { button: picker })}</p>
+          <p class="song-drop-lead">{rich('Drop a song here, or {button}', { button: picker(t('Import a song')) })}</p>
           <p class="song-drop-formats">{t('Song files, MIDI or Guitar Pro (.gp)')}</p>
         </div>
       )}
@@ -287,15 +512,16 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         </div>
       )}
 
-      {list.length > 0 && <SongList list={list} onPicked={onPicked} />}
-      <p class="song-hint">
-        {t('Songs are kept apart from your lesson progress: playing one never changes what you have mastered. They stay on this device unless you sign in, then they follow your account.')}
+      {list.length > 0 && <SongList list={list} sort={list.length > 1 ? settings.songSort : 'mine'} onOpen={onOpen} />}
+      <p class="song-foot">
+        <span>{t('Drop a MIDI, Guitar Pro or song file anywhere here to add it.')}</span>
+        <span title={t('Songs stay on this device unless you sign in, then they follow your account.')}>{t('Songs never change your lesson progress.')}</span>
       </p>
     </section>
   );
 }
 
-function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
+function Player({ song, onClose, start }: { song: Listed; onClose: () => void; start?: SongOpen }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
   const { settings } = useStore();
@@ -307,8 +533,12 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   /** A bar's tempo in quarter notes a minute, scaled by the speed. */
   const tempoOf = (i: number) => ((bars[i]!.bpm ?? quarterBpm(song.song)) * speed) / 100;
   /** The bars to play, first and last, counted from 0 over the whole song with its repeats. */
-  const [range, setRange] = useState<[number, number]>([0, all.length - 1]);
-  const [loop, setLoop] = useState(false);
+  // Opened on one section, the player loops it; otherwise it starts on the whole song.
+  const [range, setRange] = useState<[number, number]>(() => {
+    const span = start?.section === undefined ? null : sectionSpans(song.song)[start.section];
+    return span && span[0] >= 0 ? span : [0, all.length - 1];
+  });
+  const [loop, setLoop] = useState(start?.section !== undefined);
   const [snap, setSnap] = useState<RunnerState | null>(null);
   const [done, setDone] = useState<Finished | null>(null);
   const [blocked, setBlocked] = useState(false);
@@ -431,6 +661,10 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
 
   const act = useRef({ begin, stop });
   act.current = { begin, stop };
+  // Opened with Play, the song starts at once; the click that opened it lets the sound start.
+  useEffect(() => {
+    if (start?.play) void act.current.begin(false);
+  }, []);
 
   // The drums start it, as on the Practice page: the pad for listening listens, the next and retry pads start.
   useEffect(
@@ -625,27 +859,35 @@ function Score({ done, song }: { done: Finished; song: Listed }) {
 export function Songs() {
   const list = useSongs();
   const lists = useSetlists();
-  /** A song or a setlist, shown in place of the lists until the way back is taken. */
-  const [picked, setPicked] = useState<{ song: string } | { setlist: string } | null>(null);
+  const { progress } = useStore();
+  /** A song or a setlist, shown in place of the lists until the way back is taken, and how it was opened. */
+  const [picked, setPicked] = useState<{ song: string; how?: SongOpen } | { setlist: string; play?: boolean } | null>(null);
   const song = picked && 'song' in picked ? (list.find((s) => s.id === picked.song) ?? null) : null;
   const setlist = picked && 'setlist' in picked ? (lists.find((s) => s.id === picked.setlist) ?? null) : null;
+  // The song played last, to carry on with. None until a song has been played.
+  const recent = list.reduce<Listed | null>((best, s) => ((progress.songs?.[s.id]?.last ?? 0) > (best ? (progress.songs?.[best.id]?.last ?? 0) : 0) ? s : best), null);
+  const recentStat = recent ? progress.songs?.[recent.id] : undefined;
   // The player takes the page, so a pick from far down the lists starts at its top.
   useEffect(() => {
     if (!picked) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, [picked]);
+  const openSong = (id: string, how?: SongOpen) => setPicked({ song: id, how });
   return (
     <div class="practice songs">
       {song ? (
-        <Player key={song.id} song={song} onClose={() => setPicked(null)} />
+        <Player key={song.id} song={song} start={'how' in picked! ? picked.how : undefined} onClose={() => setPicked(null)} />
       ) : setlist ? (
-        <SetlistPlayer key={setlist.id} setlist={setlist} onClose={() => setPicked(null)} />
+        <SetlistPlayer key={setlist.id} setlist={setlist} start={'play' in picked! ? picked.play : false} onClose={() => setPicked(null)} />
       ) : (
-        <>
-          <Library onPicked={(id) => setPicked({ song: id })} />
-          <Setlists picked={null} onPicked={(id) => setPicked({ setlist: id })} />
-        </>
+        <div class="songs-page">
+          {recent && recentStat && <ContinueHero song={recent} stat={recentStat} onOpen={openSong} />}
+          <div class="songs-columns">
+            <Library onOpen={openSong} />
+            <Setlists onOpen={(id, play) => setPicked({ setlist: id, play })} />
+          </div>
+        </div>
       )}
     </div>
   );

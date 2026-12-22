@@ -4,6 +4,7 @@ import { type LessonSummary, Runner, type RunnerState } from '../audio/runner.ts
 import { clicksOf, INSTRUMENT_NAMES } from '../core/music.ts';
 import { toleranceAt } from '../core/progress.ts';
 import { playOrder, quarterBpm } from '../core/song.ts';
+import { clock, setlistDuration } from '../core/songinfo.ts';
 import { MAX_SETLISTS, type SavedSetlist } from '../core/sync.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
@@ -11,7 +12,7 @@ import { setlists, useSetlists } from '../setlists.ts';
 import { type Listed, useSongs } from '../songs.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
 import { BackButton, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
-import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
+import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
 import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { useMidi } from './useMidi.ts';
@@ -31,7 +32,7 @@ function entriesOf(list: SavedSetlist, library: Listed[]) {
   });
 }
 
-export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onClose: () => void }) {
+export function SetlistPlayer({ setlist, onClose, start = false }: { setlist: SavedSetlist; onClose: () => void; start?: boolean }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
   const { settings } = useStore();
@@ -146,6 +147,10 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
 
   const act = useRef({ begin, stop });
   act.current = { begin, stop };
+  // Opened with Play setlist, it starts at once; the click that opened it lets the sound start.
+  useEffect(() => {
+    if (start) void act.current.begin();
+  }, []);
 
   useEffect(
     () =>
@@ -386,44 +391,116 @@ function SetScore({ played }: { played: Played[] }) {
   );
 }
 
-/** The setlists, under the songs: pick one to play it or change it. */
-export function Setlists({ picked, onPicked }: { picked: string | null; onPicked: (id: string) => void }) {
-  const lists = useSetlists();
-  const library = useSongs();
-  if (!library.length && !lists.length) return null;
-  const create = () => {
-    const id = setlists.add(t('Setlist {n}', { n: lists.length + 1 }));
-    if (id) onPicked(id);
-  };
+/** A setlist as a card: its songs in order with their lengths, the running time, and the way to play or change it. A song dropped on it joins the end. */
+function SetlistCard({ list, library, onOpen }: { list: SavedSetlist; library: Listed[]; onOpen: (id: string, play?: boolean) => void }) {
+  const entries = entriesOf(list, library);
+  const total = setlistDuration(entries.map((e) => e.song.song));
+  const [over, setOver] = useState(false);
+  const carries = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(SONG_DRAG);
   return (
-    <section class="lesson song-library" aria-label={t('Setlists')}>
-      <div class="song-head">
-        <h2>{t('Setlists')}</h2>
-        <div class="song-actions">
-          <button type="button" disabled={lists.length >= MAX_SETLISTS} title={lists.length >= MAX_SETLISTS ? t('You can keep up to {n} setlists. Delete one first.', { n: MAX_SETLISTS }) : undefined} onClick={create}>{t('New setlist')}</button>
+    <section
+      class={`lesson setlist-card${over ? ' dropping' : ''}`}
+      aria-label={list.name}
+      onDragOver={(e) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        const id = e.dataTransfer?.getData(SONG_DRAG);
+        setOver(false);
+        if (!id) return;
+        e.preventDefault();
+        setlists.push(list.id, id);
+      }}
+    >
+      <div class="setlist-card-head">
+        <div class="setlist-card-name">
+          <span class="eyebrow">{t('Setlist')} · {tn('{n} songs', entries.length)}</span>
+          <h3>{list.name}</h3>
+        </div>
+        <div class="setlist-card-total">
+          <strong>{clock(total)}</strong>
+          <span class="eyebrow">{t('Total')}</span>
         </div>
       </div>
-      {lists.length === 0 ? (
-        <p class="song-empty">{t('A setlist plays songs back to back, with a count-in before each one.')}</p>
+      {entries.length > 0 ? (
+        <ol class="setlist-card-songs">
+          {entries.map((e, i) => (
+            <li key={`${e.at}-${e.song.id}`}>
+              <span class="setlist-step">{String(i + 1).padStart(2, '0')}</span>
+              <span class="setlist-card-title">{e.song.song.title}</span>
+              <span class="setlist-card-length">{clock(e.song.seconds)}</span>
+            </li>
+          ))}
+        </ol>
       ) : (
-        <ul class="song-list">
-          {lists.map((l) => {
-            const entries = entriesOf(l, library);
-            return (
-              <li key={l.id}>
-                <button type="button" class="song-pick" aria-current={picked === l.id ? 'true' : undefined} onClick={() => onPicked(l.id)}>
-                  <strong>{l.name}</strong>
-                  <span>{tn('{n} songs', entries.length)} · {tn('{n} bars', entries.reduce((n, e) => n + e.song.bars, 0))}</span>
-                </button>
-                <span class="row-tools">
-                  <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: l.name })) && setlists.remove(l.id)}>
-                    <NavIcon page="trash" />
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <p class="song-empty">{t('Add songs from your library, in the order you want to play them.')}</p>
+      )}
+      <div class="setlist-card-actions">
+        <button type="button" disabled={!entries.length} onClick={() => onOpen(list.id, true)}>
+          <NavIcon page="play" /> {t('Play setlist')}
+        </button>
+        <button type="button" onClick={() => onOpen(list.id)}>{t('Edit')}</button>
+        <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: list.name })) && setlists.remove(list.id)}>
+          <NavIcon page="trash" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The setlists beside the songs, as cards, and a place to drop a song to start a new one. */
+export function Setlists({ onOpen }: { onOpen: (id: string, play?: boolean) => void }) {
+  const lists = useSetlists();
+  const library = useSongs();
+  const [over, setOver] = useState(false);
+  if (!library.length && !lists.length) return null;
+  const full = lists.length >= MAX_SETLISTS;
+  const create = (first?: string) => {
+    const id = setlists.add(t('Setlist {n}', { n: lists.length + 1 }));
+    if (!id) return;
+    if (first) setlists.push(id, first);
+    onOpen(id);
+  };
+  const carries = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(SONG_DRAG);
+  return (
+    <section class="setlists" aria-label={t('Setlists')}>
+      <div class="setlists-head">
+        <h2>{t('Setlists')}</h2>
+        <button type="button" disabled={full} title={full ? t('You can keep up to {n} setlists. Delete one first.', { n: MAX_SETLISTS }) : undefined} onClick={() => create()}>
+          <NavIcon page="plus" /> {t('New setlist')}
+        </button>
+      </div>
+      {lists.length === 0 && <p class="song-empty">{t('A setlist plays songs back to back, with a count-in before each one.')}</p>}
+      {lists.map((l) => (
+        <SetlistCard key={l.id} list={l} library={library} onOpen={onOpen} />
+      ))}
+      {library.length > 0 && !full && (
+        <button
+          type="button"
+          class={`setlist-drop${over ? ' dropping' : ''}`}
+          onClick={() => create()}
+          onDragOver={(e) => {
+            if (!carries(e)) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            const id = e.dataTransfer?.getData(SONG_DRAG);
+            setOver(false);
+            if (!id) return;
+            e.preventDefault();
+            create(id);
+          }}
+        >
+          <strong>{t('Drag a song here')}</strong>
+          <span>{t('to start a new setlist with it.')}</span>
+        </button>
       )}
     </section>
   );
