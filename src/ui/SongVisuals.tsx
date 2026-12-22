@@ -78,11 +78,13 @@ interface StripProps {
   current?: number | null;
   onPick?: (section: number) => void;
   disabled?: boolean;
+  /** Name the bars each part takes above it, as a ruler. */
+  ruler?: boolean;
 }
 
 /** The song's parts side by side, each as wide as the bars it takes, filled in as far as its best run went. */
-export function SectionStrip({ song, spans, levels, size, current = null, onPick, disabled }: StripProps) {
-  const parts = song.sections.map((s, i) => ({ s, i, bars: spans[i]![0] < 0 ? 0 : spans[i]![1] - spans[i]![0] + 1, level: levels?.[i] ?? null })).filter((p) => p.bars > 0);
+export function SectionStrip({ song, spans, levels, size, current = null, onPick, disabled, ruler }: StripProps) {
+  const parts = song.sections.map((s, i) => ({ s, i, span: spans[i]!, bars: spans[i]![0] < 0 ? 0 : spans[i]![1] - spans[i]![0] + 1, level: levels?.[i] ?? null })).filter((p) => p.bars > 0);
   if (size === 'mini') {
     return (
       <span class="strip mini" aria-hidden="true">
@@ -100,12 +102,14 @@ export function SectionStrip({ song, spans, levels, size, current = null, onPick
       {parts.map((p) => {
         const tone = p.level === null ? '' : scoreTone(p.level);
         const label = p.level === null ? p.s.name : `${p.s.name}: ${Math.round(p.level * 100)}%`;
+        const [a, z] = [p.span[0] + 1, p.span[1] + 1];
         return (
+          <span key={p.i} class="strip-cell" style={{ flexGrow: p.bars }}>
+            {ruler && <span class="strip-ruler">{a === z ? t('Bar {n}', { n: a }) : t('Bars {a}–{b}', { a, b: z })}</span>}
           <button
-            key={p.i}
             type="button"
             class={`strip-part ${tone}`}
-            style={{ flexGrow: p.bars, ...(p.level === null ? {} : { '--acc': `${Math.round(p.level * 100)}%` }) }}
+            style={p.level === null ? undefined : { '--acc': `${Math.round(p.level * 100)}%` }}
             aria-pressed={current === p.i}
             aria-label={label}
             disabled={disabled || !onPick}
@@ -117,6 +121,7 @@ export function SectionStrip({ song, spans, levels, size, current = null, onPick
             </span>
             {p.level !== null && <span class="strip-level">{Math.round(p.level * 100)}%</span>}
           </button>
+          </span>
         );
       })}
     </div>

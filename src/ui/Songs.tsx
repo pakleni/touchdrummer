@@ -8,7 +8,7 @@ import { toleranceAt } from '../core/progress.ts';
 import { type GpProblem, gpToSong } from '../core/gpsong.ts';
 import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
 import { type Played, playOrder, quarterBpm, type Song } from '../core/song.ts';
-import { clock, sectionSpans } from '../core/songinfo.ts';
+import { clock, duration, sectionSpans } from '../core/songinfo.ts';
 import { MAX_SONGS } from '../core/sync.ts';
 import type { Progress } from '../core/progress.ts';
 import { useSetlists } from '../setlists.ts';
@@ -19,7 +19,8 @@ import { recordPracticeTime, type Settings, store, useStore } from '../store.ts'
 import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { toast } from './Toasts.tsx';
-import { BackButton, NumberField, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
+import { BackButton, describeOffset, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
+import { Sparkline } from './charts.tsx';
 import { SetlistPlayer, Setlists } from './Setlist.tsx';
 import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
 import { BestBadge, SectionStrip, SongThumb } from './SongVisuals.tsx';
@@ -31,6 +32,8 @@ import { hasBest, recordSongRun, type SongRun, type SongStat } from '../core/son
 interface Finished {
   summary: LessonSummary;
   order: Played[];
+  /** The run set the song's best. */
+  newBest?: boolean;
 }
 
 /** What the import button offers to open: song files, MIDI, and Guitar Pro, old versions included so they hear why they can't be read. */
@@ -524,7 +527,9 @@ function Library({ onOpen }: { onOpen: (id: string, how?: SongOpen) => void }) {
 function Player({ song, onClose, start }: { song: Listed; onClose: () => void; start?: SongOpen }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
-  const { settings } = useStore();
+  const { settings, progress } = useStore();
+  const stat = progress.songs?.[song.id];
+  const songSpans = useMemo(() => sectionSpans(song.song), [song.song]);
   /** What to hit: the pad's name with a kit, its key on the keyboard without one. */
   const padName = (i: typeof settings.padRetry) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const all = useMemo(() => playOrder(song.song), [song.id]);
@@ -551,8 +556,9 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
   const ran = useRef<Played[] | null>(null);
   const ranAt = useRef(100);
   /** Adds a graded run to the song's own record, with how each section it covered went. Nothing heard, nothing recorded. */
-  const recordRun = (summary: LessonSummary, order: Played[], tempoPct: number, full: boolean) => {
-    if (summary.hits === 0) return;
+  const recordRun = (summary: LessonSummary, order: Played[], tempoPct: number, full: boolean): boolean => {
+    if (summary.hits === 0) return false;
+    const was = store.get().progress.songs?.[song.id];
     const sections: SongRun['sections'] = {};
     order.forEach((p, k) => {
       const s = (sections[p.section] ??= { plays: 0, clean: 0 });
@@ -560,6 +566,8 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
       s.clean += summary.barClean[k] ?? 0;
     });
     store.progress((p) => recordSongRun(p, song.id, { accuracy: summary.accuracy, seconds: summary.seconds, tempoPct, full, sections }));
+    const now = store.get().progress.songs?.[song.id];
+    return full && !!now && (now.best !== was?.best || now.bestAt !== was?.bestAt);
   };
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
   const reveal = useRef<((bar: number) => void) | null>(null);
@@ -624,8 +632,8 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
       if (demo) return;
       recordPracticeTime(summary.seconds);
       // Only the whole song played through once can set its best; a loop goes round more than once.
-      recordRun(summary, played, pct, whole && summary.barPlays.every((n) => n === 1));
-      setDone({ summary, order: played });
+      const newBest = recordRun(summary, played, pct, whole && summary.barPlays.every((n) => n === 1));
+      setDone({ summary, order: played, newBest });
     };
     ran.current = demo ? null : played;
     ranAt.current = pct;
@@ -707,6 +715,12 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
     };
   }, [running]);
 
+  /** Back to the whole song, played once: a part picked to loop is let go, and its loop with it. */
+  const clear = () => {
+    setRange([0, all.length - 1]);
+    setLoop(false);
+  };
+
   const pick = (bar: number, extend: boolean) => {
     // Clicking the one bar that is already picked puts the whole song back.
     if (!extend && !whole && from === to && bar === from) return setRange([0, all.length - 1]);
@@ -724,53 +738,101 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
 
   return (
     <section class="lesson song-player" aria-label={song.song.title}>
-      <div class="song-head">
-        <div class="song-title" ref={head}>
-          <BackButton onClick={onClose} />
+      <div class="player-head">
+        <div class="player-title" ref={head}>
+          <div class="player-eyebrow">
+            <BackButton onClick={onClose} />
+            <span class="eyebrow">{t('Song')}{stat ? ` · ${playedWhen(stat.last)}` : ''}</span>
+          </div>
           {running ? <h2>{song.song.title}</h2> : <TitleField id="song-name" label={t('Song name')} value={song.song.title} max={80} onRename={(name) => songs.rename(song.id, name)} />}
+          <p class="song-meta">
+            <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
+            {tn('{n} bars', all.length)} · {t('{time} at this tempo', { time: clock(duration(song.song, speed)) })} · {t('written at {bpm}', { bpm: tempoText(song.song) })}
+          </p>
         </div>
-        <p class="song-meta">
-          <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
-          {tn('{n} bars', all.length)}
-        </p>
+        <SongTempo song={song.song} speed={speed} disabled={running} onChange={setSpeed} />
       </div>
 
-      {/* A song of one part has nothing to pick between: that part is the whole song. */}
-      {(song.song.sections.length > 1 || picked === '-1') && (
-        <div class="song-parts" role="group" aria-label={t('Part of the song')}>
-          <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>{t('Whole song')}</button>
-          {song.song.sections.map((s, i) => (
-            <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(picked === String(i) ? [0, all.length - 1] : spans[i]!)}>
-              {s.name}
-              {s.repeat > 1 && <small>×{s.repeat}</small>}
+      <div class="player-loop">
+        {away && <StripLead title={song.song.title} onBack={onClose} />}
+        <div class="player-loop-head">
+          <span class="eyebrow">{stat?.sections?.some((l) => l !== null) ? `${t('Sections')} · ${t('Best accuracy')}` : t('Sections')}</span>
+          <span class="player-loop-tools">
+            {picked === '-1' && <span class="range-chip">{t('Custom range: {bars}', { bars: from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 }) })}</span>}
+            <button type="button" class="whole" aria-pressed={whole} disabled={running} onClick={clear}>{t('Whole song')}</button>
+            <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
+                setLoop(!loop);
+                if (runner.current) runner.current.loop = !loop;
+              }}>
+              <NavIcon page="loop" />
+              {t('Loop')}
             </button>
-          ))}
-          {picked === '-1' && <span class="chip" aria-pressed="true">{from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })}</span>}
+          </span>
         </div>
+        <SectionStrip
+          song={song.song}
+          spans={songSpans}
+          levels={stat?.sections}
+          size="big"
+          ruler
+          current={picked === '' || picked === '-1' ? null : Number(picked)}
+          disabled={running}
+          onPick={(i) => {
+            if (picked === String(i)) return clear();
+            setRange(spans[i]!);
+            setLoop(true);
+          }}
+        />
+      </div>
+
+      {stat && stat.plays > 0 && (
+        <dl class="player-stats">
+          <div class="figure">
+            <dt>{t('Best')}</dt>
+            <dd>
+              {hasBest(stat) ? (
+                <>
+                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong> <small>{t('at {pct}%', { pct: Math.round(stat.bestAt) })}</small>
+                </>
+              ) : (
+                <small>{t('No full run yet')}</small>
+              )}
+            </dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Last')}</dt>
+            <dd><strong class="figure-value">{stat.lastAcc === undefined ? '–' : `${Math.round(stat.lastAcc * 100)}%`}</strong></dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Plays')}</dt>
+            <dd><strong class="figure-value">{stat.plays}</strong></dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Time practised')}</dt>
+            <dd><strong class="figure-value">{Math.round((stat.seconds ?? 0) / 60)}</strong> <small>{t('min')}</small></dd>
+          </div>
+          {(stat.runs?.length ?? 0) > 0 && (
+            <div class="figure player-runs">
+              <dt>
+                <span>{tn('Last {n} runs', stat.runs!.length)}</span>
+                <span class="player-goal">{t('dashed line: {pct}%', { pct: 95 })}</span>
+              </dt>
+              <dd><Sparkline values={stat.runs!} label={tn('Last {n} runs', stat.runs!.length)} goal={95} width={560} /></dd>
+            </div>
+          )}
+        </dl>
       )}
 
-      <div class="song-strip">
-        {away && <StripLead title={song.song.title} onBack={onClose} />}
-        <div class="song-group">
-          <span class="song-label">{t('Bars')}</span>
-          <NumberField id="first-bar" label={t('First bar')} value={from + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([n - 1, Math.max(to, n - 1)])} />
-          <span class="song-label">{t('to')}</span>
-          <NumberField id="last-bar" label={t('Last bar')} value={to + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([Math.min(from, n - 1), n - 1])} />
-        </div>
-        <div class="song-group">
-          <span class="song-label">{t('Tempo')}</span>
-          <Step label={t('Tempo')} value={speed} min={MIN_SPEED} max={MAX_SPEED} step={5} disabled={running} onChange={setSpeed} />
-          <span class="song-count" title={countedIn(song.song.time.den)}>% · {tempoText(song.song, speed)}</span>
-        </div>
-        <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
-            setLoop(!loop);
-            if (runner.current) runner.current.loop = !loop;
-          }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4" /></svg>
-          {t('Loop')}
-        </button>
-      </div>
-      {!running && <p class="song-help">{t('Click a bar on the staff to practise just that one. Shift-click another to take everything in between.')}</p>}
+      {!running && (
+        <p class="song-help">
+          {!whole && (
+            <>
+              {rich(loop ? 'Looping {part}.' : 'Playing {part}.', { part: <strong>{picked === '' || picked === '-1' ? (from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })) : song.song.sections[Number(picked)]!.name}</strong> })}{' '}
+            </>
+          )}
+          {t('Click a section above, or a bar on the staff; shift-click to take a range.')}
+        </p>
+      )}
 
       <Staff
         bars={bars}
@@ -818,41 +880,96 @@ function Player({ song, onClose, start }: { song: Listed; onClose: () => void; s
 
       {done && !running && (
         <div ref={scoreAt}>
-          <Score done={done} song={song} />
+          <Score done={done} song={song} speed={speed} />
         </div>
       )}
     </section>
   );
 }
 
-function Score({ done, song }: { done: Finished; song: Listed }) {
+function Score({ done, song, speed }: { done: Finished; song: Listed; speed: number }) {
   const { summary, order } = done;
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
   const clean = sum(summary.barClean);
   const total = sum(summary.barPlays);
-  const offset = summary.meanOffset;
   const rows = song.song.sections.flatMap((s, i) => {
     const idx = order.flatMap((p, k) => (p.section === i ? [k] : []));
     const played = sum(idx.map((k) => summary.barPlays[k]!));
     return played ? [{ name: s.name, clean: sum(idx.map((k) => summary.barClean[k]!)), total: played }] : [];
   });
   return (
-    <div class="song-score" aria-live="polite">
-      <p class="song-total">
-        {rich('{pct} accurate · {clean} of {total} bars clean', { pct: <strong>{Math.round(summary.accuracy * 100)}%</strong>, clean, total })}
-        {offset !== null && Math.abs(offset) >= 3 ? ` · ${t(offset > 0 ? '{ms} ms late on average' : '{ms} ms early on average', { ms: Math.round(Math.abs(offset)) })}` : ''}
-      </p>
+    <div class="results song-results" aria-live="polite">
+      <div class="results-head">
+        <div>
+          <span class="big-number">{Math.round(summary.accuracy * 100)}%</span>
+          <span class="muted"> {t('accurate')}</span>
+        </div>
+        <ul class="facts">
+          <li>
+            <strong>{clean} / {total}</strong>
+            <span>{t('clean bars')}</span>
+          </li>
+          <li>
+            <strong>{summary.meanOffset === null ? '–' : describeOffset(summary.meanOffset)}</strong>
+            <span>{t('on average')}</span>
+          </li>
+          {done.newBest && (
+            <li class="new-best">
+              <strong>{t('New best')}</strong>
+              <span>{t('at {pct}%', { pct: speed })}</span>
+            </li>
+          )}
+        </ul>
+      </div>
       {rows.length > 1 && (
-        <ul>
+        <ul class="elements">
           {rows.map((r) => (
-            <li key={r.name}>
+            <li key={r.name} class={r.clean / r.total >= 0.8 ? 'good' : 'weak'}>
               <span>{r.name}</span>
-              <span>{r.clean} / {r.total}</span>
+              <strong>{r.clean} / {r.total}</strong>
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * The song's tempo as it will be played, in BPM. It steps by 5% of the written tempo, so a song whose tempo changes
+ * keeps its changes; typing a BPM sets the share that gives it.
+ */
+function SongTempo({ song, speed, disabled, onChange }: { song: Song; speed: number; disabled: boolean; onChange: (pct: number) => void }) {
+  const base = song.bpm;
+  const clamp = (pct: number) => Math.max(MIN_SPEED, Math.min(MAX_SPEED, Math.round(pct)));
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const bpm = Number(draft);
+    if (draft !== null && bpm > 0) onChange(clamp((bpm / base) * 100));
+    setDraft(null);
+  };
+  return (
+    <section class="deck-tempo player-tempo" aria-label={t('Tempo')}>
+      <span class="eyebrow">{t('Tempo')}</span>
+      <div class="stepper big" role="group" aria-label={t('Tempo')}>
+        <button type="button" disabled={disabled || speed <= MIN_SPEED} onClick={() => onChange(clamp(speed - 5))} aria-label={t('Slower')}>−</button>
+        <label>
+          <input
+            type="number"
+            value={draft ?? Math.round((base * speed) / 100)}
+            disabled={disabled}
+            aria-label={t('Tempo in beats per minute')}
+            onInput={(e) => setDraft(e.currentTarget.value)}
+            onChange={commit}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === 'Enter' && commit()}
+          />
+          <span>BPM</span>
+        </label>
+        <button type="button" disabled={disabled || speed >= MAX_SPEED} onClick={() => onChange(clamp(speed + 5))} aria-label={t('Faster')}>+</button>
+      </div>
+      <span class="player-tempo-pct" title={countedIn(song.time.den)}>{rich('{pct} of {bpm}', { pct: <strong>{speed}%</strong>, bpm: Math.round(base) })}</span>
+    </section>
   );
 }
 

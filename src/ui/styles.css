@@ -713,7 +713,9 @@ button.acct-chip:hover:not(:disabled) { background: var(--raised); border-color:
 .strip-bars i { display: block; min-width: 4px; height: 100%; flex-basis: 0; border-radius: 2px; background: var(--axis); }
 .strip-names { overflow: hidden; color: var(--muted); font-size: 0.75rem; white-space: nowrap; text-overflow: ellipsis; }
 .strip.big { display: flex; gap: 4px; }
-button.strip-part, button.strip-part:hover:not(:disabled) { --fill: var(--surface); position: relative; flex-basis: 0; min-width: 3.75rem; display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5rem; height: 2.75rem; padding: 0 0.6rem 0.4rem; border: 1px solid var(--edge); border-top: 2px solid var(--edge); border-radius: var(--radius-s); background: var(--fill); color: var(--ink); font-size: 0.85rem; font-weight: 650; text-align: start; overflow: hidden; }
+.strip-cell { display: flex; flex-direction: column; gap: 0.3rem; flex-basis: 0; min-width: 5.5rem; }
+.strip-ruler { color: var(--muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.strip-part, button.strip-part:hover:not(:disabled) { --fill: var(--surface); position: relative; width: 100%; display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5rem; height: 2.75rem; padding: 0 0.6rem 0.4rem; border: 1px solid var(--edge); border-top: 2px solid var(--edge); border-radius: var(--radius-s); background: var(--fill); color: var(--ink); font-size: 0.85rem; font-weight: 650; text-align: start; overflow: hidden; }
 /* Filled as far as the part's best run went, in its status colour at 16%, with that colour along the top. */
 button.strip-part.good { --status: var(--good); }
 button.strip-part.off { --status: var(--off); }
@@ -762,6 +764,43 @@ button.strip-part:disabled { opacity: 1; cursor: default; }
   .hero-name h2 { font-size: 1.55rem; }
   .hero-title .song-thumb { width: 5.5rem; height: 3.2rem; }
 }
+/* The song player: the name and tempo, the parts as the loop picker, how the song has gone, then the staff. */
+.player-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 1rem 1.5rem; margin-bottom: 1rem; }
+.player-title { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.player-eyebrow { display: flex; align-items: center; gap: 0.65rem; }
+.player-title h2, .player-title .title-edit { margin: 0; max-width: 100%; font-size: 2rem; font-weight: 760; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1.1; }
+.player-title .title-edit { margin-inline-start: -0.45rem; }
+.player-tempo { align-items: center; }
+.player-tempo-pct { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.player-tempo-pct strong { color: var(--ink); }
+.player-loop { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.35rem 0 0.9rem; background: var(--surface); }
+@media (min-width: 761px) { .player-loop { position: sticky; top: var(--sticky-top); z-index: 3; } }
+.player-loop-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.player-loop-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.player-loop-tools .nav-icon { width: 1rem; height: 1rem; }
+button.whole { padding: 0.32rem 0.75rem; font-size: 0.85rem; }
+button.whole[aria-pressed='true'], button.whole[aria-pressed='true']:hover:not(:disabled) { background: var(--chosen); border-color: var(--edge); color: var(--ink); }
+.range-chip { padding: 0.25rem 0.6rem; border: 1px solid var(--edge); border-radius: var(--radius-s); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.player-loop .strip-lead { max-width: none; margin: 0 0 0.2rem; padding: 0 0 0.45rem; border-right: 0; border-bottom: 1px solid var(--gridline); }
+.player-stats { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 1rem; margin: 0.2rem 0 0.75rem; padding: 0.9rem 0; border-block: 1px solid var(--gridline); }
+.player-stats .figure:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.player-runs { flex: 1 1 15rem; }
+.player-runs dt { display: flex; justify-content: space-between; gap: 1rem; }
+.player-goal { color: var(--muted); font-size: 0.75rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.player-runs dd { display: block; }
+.song-results { padding-top: 1rem; margin-top: 0.75rem; border-top: 1px solid var(--gridline); }
+.facts li.new-best strong { color: var(--good); }
+@container (max-width: 700px) {
+  .player-head { grid-template-columns: minmax(0, 1fr); }
+  .player-tempo { flex-direction: row; justify-content: space-between; padding: 0.75rem 0 0; border-inline-start: 0; border-top: 1px solid var(--border); }
+  .player-title h2, .player-title .title-edit { font-size: 1.55rem; }
+  /* Two figures to a row, and the runs across the whole width under them. */
+  .player-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-stats .figure:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
+  .player-runs { grid-column: 1 / -1; padding-inline-start: 0; border-inline-start: 0; }
+  .player-runs .tick { display: none; }
+}
+.song-player { container-type: inline-size; }
 /* The library as a rack: one grid for the heads and every row, so the columns line up. */
 .song-library { container-type: inline-size; }
 .song-library .song-head { gap: 0.5rem 0.9rem; }
@@ -822,8 +861,7 @@ button.row-more:hover:not(:disabled), button.row-more[aria-expanded='true'] { co
   .sort { flex: 1; }
   .sort button { flex: 1; padding-inline: 0.3rem; }
 }
-/* On the big strip, even a one-bar part keeps room for its name and score. */
-.strip.big button.strip-part { min-width: 5.5rem; }
+
 /* The setlists as cards beside the library. */
 .setlists { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
 .setlists-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; min-height: 3.1rem; }
@@ -901,7 +939,8 @@ span.chip[aria-pressed="true"], button.chip[aria-pressed="true"], button.chip[ar
 .song-strip .stepper button { background: var(--surface); }
 .song-loop { margin-left: auto; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: var(--radius-s); padding: 0.4rem 1rem; }
 .song-loop svg { width: 1.1rem; height: 1.1rem; }
-.song-loop[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* Loop on is filled in ink: orange is kept for Start, the one thing to press. */
+.song-loop[aria-pressed="true"], .song-loop[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .song-help { color: var(--muted); margin: 0.55rem 0 0.4rem; font-size: 0.9rem; }
 @media (max-width: 700px) { .song-loop { margin-left: 0; } .song-strip { gap: 0.6rem 1.1rem; } }
 
