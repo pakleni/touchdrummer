@@ -494,4 +494,5 @@ export const ru: Dict = {
   'Slowest first': 'Сначала медленные',
   'Highest first': 'Сначала лучшие',
   'Drag rows to arrange': 'Перетаскивайте строки',
+  'Replace your progress, settings, songs and setlists with this file?': 'Заменить прогресс, настройки, песни и сет-листы данными из этого файла?',
 };

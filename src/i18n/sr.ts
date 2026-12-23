@@ -492,4 +492,5 @@ export const sr: Dict = {
   'Slowest first': 'Najsporije prvo',
   'Highest first': 'Najbolje prvo',
   'Drag rows to arrange': 'Prevucite redove da ih poređate',
+  'Replace your progress, settings, songs and setlists with this file?': 'Zameniti napredak, podešavanja, pesme i setliste ovom datotekom?',
 };

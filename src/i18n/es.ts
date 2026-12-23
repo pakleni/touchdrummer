@@ -479,4 +479,5 @@ export const es: Dict = {
   'Slowest first': 'Más lento primero',
   'Highest first': 'Más alto primero',
   'Drag rows to arrange': 'Arrastra las filas para ordenarlas',
+  'Replace your progress, settings, songs and setlists with this file?': '¿Reemplazar tu progreso, ajustes, canciones y setlists con este archivo?',
 };

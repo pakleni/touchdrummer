@@ -484,4 +484,5 @@ export const ar: Dict = {
   'Slowest first': 'الأبطأ أولًا',
   'Highest first': 'الأعلى أولًا',
   'Drag rows to arrange': 'اسحب الصفوف لترتيبها',
+  'Replace your progress, settings, songs and setlists with this file?': 'هل تريد استبدال تقدّمك وإعداداتك وأغانيك وقوائم العزف بهذا الملف؟',
 };

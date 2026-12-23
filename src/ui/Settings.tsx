@@ -4,6 +4,9 @@ import { defaultKeyMap, isBindable } from '../core/keymap.ts';
 import { defaultNoteMap } from '../core/midimap.ts';
 import { INSTRUMENT_NAMES, INSTRUMENTS, type Instrument } from '../core/music.ts';
 import { joinTakes, newProgress, splitTakes } from '../core/progress.ts';
+import { libraryOf } from '../core/sync.ts';
+import { setlists } from '../setlists.ts';
+import { songs } from '../songs.ts';
 import { connectMidi, hits, isFirefox, keyName, type PadHit } from '../input/input.ts';
 import { takes } from '../takes.ts';
 import { reviveState, type Settings as Values, store, useStore } from '../store.ts';
@@ -321,7 +324,8 @@ function Data() {
     const state = store.get();
     const recorded = await takes.all();
     if (!recorded) setMessage(t('The stroke recordings could not be read, so this export has none.'));
-    const whole = { ...state, progress: joinTakes(state.progress, recorded ?? new Map()) };
+    // Songs and setlists are kept apart from progress; the file has them too, so it holds everything.
+    const whole = { ...state, progress: joinTakes(state.progress, recorded ?? new Map()), songs: songs.saved(), setlists: setlists.list() };
     const url = URL.createObjectURL(new Blob([JSON.stringify(whole)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -346,13 +350,18 @@ function Data() {
               const file = input.files?.[0];
               if (!file) return;
               try {
-                const next = reviveState(JSON.parse(await file.text()));
-                if (confirm(t('Replace your current progress and settings with this file?'))) {
+                const raw = JSON.parse(await file.text());
+                const next = reviveState(raw);
+                const library = libraryOf(raw);
+                const ask = library.songs ? t('Replace your progress, settings, songs and setlists with this file?') : t('Replace your current progress and settings with this file?');
+                if (confirm(ask)) {
                   // The file has its recordings inside the lessons; they are kept apart again here.
                   const { progress, takes: found } = splitTakes(next.progress);
                   // All or nothing: if the recordings can't be put away, they stay in the lessons and nothing is lost.
                   if (takes.available() && (await takes.replaceAll(found))) store.set({ ...next, progress });
                   else store.set(next);
+                  if (library.songs) songs.replace(library.songs);
+                  if (library.setlists) setlists.replace(library.setlists);
                   setMessage(t('Imported.'));
                 }
               } catch (error) {

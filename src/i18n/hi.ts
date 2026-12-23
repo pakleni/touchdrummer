@@ -473,4 +473,5 @@ export const hi: Dict = {
   'Slowest first': 'सबसे धीमे पहले',
   'Highest first': 'सबसे ऊँचे पहले',
   'Drag rows to arrange': 'क्रम बदलने के लिए पंक्तियाँ खींचें',
+  'Replace your progress, settings, songs and setlists with this file?': 'अपनी प्रगति, सेटिंग्स, गाने और सेटलिस्ट इस फ़ाइल से बदलें?',
 };

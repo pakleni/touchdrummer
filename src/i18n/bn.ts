@@ -473,4 +473,5 @@ export const bn: Dict = {
   'Slowest first': 'সবচেয়ে ধীর আগে',
   'Highest first': 'সবচেয়ে বেশি আগে',
   'Drag rows to arrange': 'সাজাতে সারি টেনে আনুন',
+  'Replace your progress, settings, songs and setlists with this file?': 'আপনার অগ্রগতি, সেটিংস, গান ও সেটলিস্ট এই ফাইল দিয়ে বদলাবেন?',
 };
