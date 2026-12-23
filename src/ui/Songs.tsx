@@ -125,12 +125,13 @@ export interface SongOpen {
 }
 
 type Sort = Settings['songSort'];
-const SORTS: [Sort, Key][] = [
-  ['recent', 'Recent'],
-  ['title', 'Title'],
-  ['tempo', 'Tempo'],
-  ['best', 'Best'],
-  ['mine', 'Mine'],
+/** Each order, and which way it runs. */
+const SORTS: [Sort, Key, Key][] = [
+  ['recent', 'Recent', 'Last played first'],
+  ['title', 'Title', 'A to Z'],
+  ['tempo', 'Tempo', 'Slowest first'],
+  ['best', 'Best', 'Highest first'],
+  ['mine', 'My order', 'Drag rows to arrange'],
 ];
 
 /** The library in the order picked: recently played first (the rest in the person's own order), by title, tempo, best run, or as arranged. */
@@ -144,24 +145,59 @@ function sorted(list: Listed[], sort: Sort, stats: Progress['songs'] = {}): List
 }
 
 /** The order to pick, as a group of options: arrow keys move between them, as with radio buttons. */
+/** How the library is sorted: one quiet button naming the order, opening the orders to pick from. */
 function SortControl({ value, onChange }: { value: Sort; onChange: (s: Sort) => void }) {
-  const move = (e: KeyboardEvent) => {
-    const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    if (!by) return;
-    e.preventDefault();
-    const at = SORTS.findIndex(([id]) => id === value);
-    const next = SORTS[(at + by + SORTS.length) % SORTS.length]![0];
-    onChange(next);
-    requestAnimationFrame(() => (e.currentTarget as HTMLElement | null)?.parentElement?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const name = t(SORTS.find(([id]) => id === value)![1]);
+  const close = () => {
+    setOpen(false);
+    box.current?.querySelector<HTMLElement>('.sort-open')?.focus();
   };
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      const items = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
   return (
-    <div class="sort" role="radiogroup" aria-label={t('Sort songs')}>
-      {SORTS.map(([id, name]) => (
-        <button key={id} type="button" role="radio" aria-checked={value === id} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)} onKeyDown={move}>
-          {t(name)}
-        </button>
-      ))}
-    </div>
+    <span class="row-menu sort-menu" ref={box}>
+      <button type="button" class="sort-open" aria-haspopup="menu" aria-expanded={open} aria-label={t('Sort songs: {order}', { order: name })} onClick={() => (open ? close() : setOpen(true))}>
+        <span class="sort-label">{t('Sort')}</span>
+        <span>{name}</span>
+        <NavIcon page="chevron" />
+      </button>
+      {open && (
+        <span class="row-menu-pop" role="menu" aria-label={t('Sort songs')}>
+          {SORTS.map(([id, label, how]) => (
+            <button key={id} type="button" role="menuitemradio" aria-checked={value === id} onClick={() => {
+                onChange(id);
+                close();
+              }}>
+              <span class="sort-tick">{value === id && <NavIcon page="check" />}</span>
+              <span class="sort-item">
+                <span>{t(label)}</span>
+                <small>{t(how)}</small>
+              </span>
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -978,7 +1014,7 @@ function RangePicker({ song, spans, range, total, levels, disabled, onRange, onW
       <button type="button" class="range-open" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
         <strong>{whole ? t('Whole song') : section >= 0 && named(section) ? song.sections[section]!.name : bars(from, to)}</strong>
         <small>{!whole && section >= 0 && named(section) ? bars(from, to) : ''}</small>
-        <NavIcon page="down" />
+        <NavIcon page="chevron" />
       </button>
       {open && (
         <div class="range-pop" role="dialog" aria-label={t('Bars')}>
