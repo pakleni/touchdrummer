@@ -664,15 +664,12 @@ button.acct-chip:hover:not(:disabled) { background: var(--raised); border-color:
   button.acct-chip, button.acct-chip:hover:not(:disabled) { width: 100%; height: 2.6rem; padding: 0 0.6rem 0 0.25rem; border-radius: var(--r-2); }
   .acct-pop { position: fixed; top: auto; bottom: 1rem; right: auto; inset-inline-end: calc(var(--rail) + 0.6rem); }
   .topbar .source { order: 6; display: block; text-align: center; text-underline-offset: 3px; }
-  /* Settings' tabs stand in the left margin, a column like the navigation in the right one, so the page stays centred. */
-  .settings-page { display: block; max-width: 900px; }
-  .settings-tabs { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: var(--rail); gap: 0; padding: 1.85rem 0 1rem 0.75rem; overflow-y: auto; }
-  .settings-tabs::before { content: ''; display: block; border-top: 1px solid var(--line-divider); }
-  .settings-tabs:has(> button.settings-tab:first-of-type[aria-selected='true'])::before { border-top-color: transparent; }
-  button.settings-tab, button.settings-tab:hover:not(:disabled) { padding: 0.55rem 0.6rem calc(0.55rem + 1px); border-radius: var(--r-0); box-shadow: inset 0 -1px var(--line-divider); font-size: 0.93rem; }
-  button.settings-tab:hover:not(:disabled) { background: var(--raised); }
-  button.settings-tab[aria-selected='true'], button.settings-tab[aria-selected='true']:hover:not(:disabled) { border-radius: var(--r-2); box-shadow: inset 0 0 0 1px var(--line-module); }
-  button.settings-tab:has(+ button.settings-tab[aria-selected='true']) { box-shadow: none; }
+  /* Settings is as wide as the other pages; its tabs stand in the navigation column, under Settings. */
+  .settings-page { display: block; max-width: none; }
+  .settings-tabs.in-nav { position: static; gap: 0; margin: 0.35rem 0 0.4rem calc(0.6rem + 0.52rem); padding: 0; border-inline-start: 1px solid var(--line-divider); }
+  .in-nav button.settings-tab, .in-nav button.settings-tab:hover:not(:disabled) { margin-inline-start: -1px; padding: 0.32rem 0.6rem 0.32rem calc(0.6rem + 1px); border-radius: var(--r-0); border-inline-start: 2px solid transparent; box-shadow: none; font-size: 0.85rem; font-weight: 580; white-space: normal; }
+  .in-nav button.settings-tab:hover:not(:disabled) { background: none; color: var(--ink); }
+  .in-nav button.settings-tab[aria-selected='true'], .in-nav button.settings-tab[aria-selected='true']:hover:not(:disabled) { background: none; color: var(--ink); border-inline-start-color: var(--ink); box-shadow: none; font-weight: 680; }
   .settings-source { display: none; }
 }
 /* Too narrow for the bar to name everything: the kit, the language and the account keep only their marks. */
@@ -721,7 +718,8 @@ button.acct-chip:hover:not(:disabled) { background: var(--raised); border-color:
   .summary > div:nth-child(n + 3) { border-top: 1px solid var(--line-divider); }
   .panel, .settings > section { padding: 1rem; }
 }
-@media (max-width: 400px) {
+/* Up to the widest phones (440px): the bar keeps the mark, the kit, the tools and the account, and the name gives way. */
+@media (max-width: 460px) {
   .brand-word { display: none; }
 }
 

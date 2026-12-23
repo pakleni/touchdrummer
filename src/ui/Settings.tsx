@@ -399,24 +399,56 @@ const TABS = [
   ['data', 'Your data'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
-/** The tab last open, so coming back to Settings while the app is open finds the same one. */
+/** The tab open, kept while the app is open so coming back to Settings finds the same one. Shared with the navigation, which lists the tabs on a wide screen. */
 let lastTab: Tab = 'kit';
+const tabListeners = new Set<() => void>();
+const pick = (id: Tab) => {
+  lastTab = id;
+  for (const fn of [...tabListeners]) fn();
+};
+function useTab(): Tab {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const fn = () => tick((n) => n + 1);
+    tabListeners.add(fn);
+    return () => void tabListeners.delete(fn);
+  }, []);
+  return lastTab;
+}
+
+/** Wide enough that the navigation is a column, and Settings' tabs stand in it under Settings. */
+const WIDE = '(min-width: 1101px)';
+export function useWide(): boolean {
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = matchMedia(WIDE);
+    const fn = () => setWide(query.matches);
+    query.addEventListener('change', fn);
+    return () => query.removeEventListener('change', fn);
+  }, []);
+  return wide;
+}
+
+/** Settings' tabs: above the page on a narrow screen, under Settings in the navigation column on a wide one. */
+export function SettingsTabs({ inNav }: { inNav?: boolean }) {
+  const tab = useTab();
+  return (
+    <div class={`settings-tabs${inNav ? ' in-nav' : ''}`} role="tablist" aria-label={t('Settings')} aria-orientation={inNav ? 'vertical' : 'horizontal'}>
+      {TABS.map(([id, name]) => (
+        <button key={id} type="button" role="tab" id={`tab-${id}`} class="settings-tab" aria-selected={tab === id} aria-controls="settings-panel" onClick={() => pick(id)}>
+          {t(name)}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function Settings() {
-  const [tab, setTab] = useState<Tab>(lastTab);
-  const pick = (id: Tab) => {
-    lastTab = id;
-    setTab(id);
-  };
+  const tab = useTab();
+  const wide = useWide();
   return (
     <div class="page settings-page">
-      <div class="settings-tabs" role="tablist" aria-label={t('Settings')}>
-        {TABS.map(([id, name]) => (
-          <button key={id} type="button" role="tab" id={`tab-${id}`} class="settings-tab" aria-selected={tab === id} aria-controls="settings-panel" onClick={() => pick(id)}>
-            {t(name)}
-          </button>
-        ))}
-      </div>
+      {!wide && <SettingsTabs />}
       <div class="settings" id="settings-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'kit' && <Kit />}
         {tab === 'keys' && <Keys />}

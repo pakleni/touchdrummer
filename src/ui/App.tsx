@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { secondsToday } from '../core/progress.ts';
 import { type Key, LANGUAGES, lang, t, tn } from '../i18n/index.ts';
@@ -8,7 +9,7 @@ import { SourceLink } from './common.tsx';
 import { Logo, NavIcon } from './icons.tsx';
 import { Practice } from './Practice.tsx';
 import { Rudiments } from './Rudiments.tsx';
-import { Settings } from './Settings.tsx';
+import { Settings, SettingsTabs, useWide } from './Settings.tsx';
 import { Songs } from './Songs.tsx';
 import { Stats } from './Stats.tsx';
 import { Toasts } from './Toasts.tsx';
@@ -115,6 +116,7 @@ export function App() {
     document.title = `Touchdrummer: ${pageName}`;
   }, [pageName]);
   const midi = useMidi();
+  const wide = useWide();
   const kits = kitsInUse(midi);
   const kit = kits[0];
   const deviceName = kit ? `${kit.name}${kits.length > 1 ? ` +${kits.length - 1}` : ''}` : t('Keyboard');
@@ -129,10 +131,13 @@ export function App() {
           </a>
           <nav class="links" aria-label={t('Pages')}>
             {PAGES.map(([id, name]) => (
-              <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined}>
-                <NavIcon page={id} />
-                <span>{t(name as Key)}</span>
-              </a>
+              <Fragment key={id}>
+                <a href={`#${id}`} aria-current={page === id ? 'page' : undefined}>
+                  <NavIcon page={id} />
+                  <span>{t(name as Key)}</span>
+                </a>
+                {id === 'settings' && page === 'settings' && wide && <SettingsTabs inNav />}
+              </Fragment>
             ))}
           </nav>
           <div class="topbar-end">
