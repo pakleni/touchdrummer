@@ -50,13 +50,12 @@ export const setlists = {
   drop(id: string, at: number) {
     edit(id, (s) => ({ ...s, songs: s.songs.filter((_, i) => i !== at) }));
   },
-  /** Moves the song at `at` one place up (-1) or down (1). */
-  move(id: string, at: number, by: -1 | 1) {
+  /** Moves the song at `from` to place `to`, the others closing up around it. */
+  move(id: string, from: number, to: number) {
     edit(id, (s) => {
-      const to = at + by;
-      if (to < 0 || to >= s.songs.length) return s;
+      if (from === to || from < 0 || from >= s.songs.length || to < 0 || to >= s.songs.length) return s;
       const songs = [...s.songs];
-      [songs[at], songs[to]] = [songs[to]!, songs[at]!];
+      songs.splice(to, 0, songs.splice(from, 1)[0]!);
       return { ...s, songs };
     });
   },

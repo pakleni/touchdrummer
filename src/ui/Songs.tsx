@@ -23,7 +23,7 @@ import { BackButton, describeOffset, StripLead, TitleField, TopButton, useScroll
 import { Sparkline } from './charts.tsx';
 import { SetlistPlayer, Setlists } from './Setlist.tsx';
 import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
-import { BestBadge, SectionStrip, SongThumb } from './SongVisuals.tsx';
+import { BestBadge, SectionStrip, scoreTone, SongThumb } from './SongVisuals.tsx';
 import { useMidi } from './useMidi.ts';
 import { DEMO_TEXT, demoSong } from '../demo/demo.ts';
 import { hasBest, recordSongRun, type SongRun, type SongStat } from '../core/songstats.ts';
@@ -186,7 +186,6 @@ function weakestSection(song: Song, stat: SongStat | undefined): number | null {
 
 /** The song played last, to pick up where it was left: its groove, tempo, best run, and the section to work on. */
 function ContinueHero({ song, stat, onOpen }: { song: Listed; stat: SongStat; onOpen: (id: string, how?: SongOpen) => void }) {
-  const spans = useMemo(() => sectionSpans(song.song), [song.song]);
   const weakest = weakestSection(song.song, stat);
   return (
     <section class="lesson song-hero" aria-label={t('Continue')}>
@@ -214,7 +213,7 @@ function ContinueHero({ song, stat, onOpen }: { song: Listed; stat: SongStat; on
             <dd>
               {hasBest(stat) ? (
                 <>
-                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong> <small>{t('at {pct}%', { pct: Math.round(stat.bestAt) })}</small>
+                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong>
                 </>
               ) : (
                 <small>{t('No full run yet')}</small>
@@ -233,7 +232,6 @@ function ContinueHero({ song, stat, onOpen }: { song: Listed; stat: SongStat; on
           )}
         </div>
       </div>
-      {song.song.sections.length > 0 && <SectionStrip song={song.song} spans={spans} levels={stat.sections} size="big" onPick={(i) => onOpen(song.id, { section: i })} />}
     </section>
   );
 }
@@ -317,13 +315,10 @@ function SongRow({ song, stat, at, grip, onOpen, onNudge, onGrab }: {
           <span class="row-meta-bpm">{bpm} BPM</span>
         </span>
       </span>
-      <span class="row-strip"><SectionStrip song={song.song} spans={spans} size="mini" /></span>
+      <span class="row-strip"><SectionStrip song={song.song} spans={spans} /></span>
       <span class="row-bpm"><strong>{bpm}</strong> <small>BPM</small></span>
       <span class="row-best"><BestBadge stat={stat} /></span>
       <span class="row-end">
-        <button type="button" class="row-play" aria-label={t('Play {title}', { title: song.song.title })} title={t('Play')} onClick={() => onOpen(song.id, { play: true })}>
-          <NavIcon page="play" />
-        </button>
         <RowMenu title={song.song.title}>
           <button type="button" role="menuitem" onClick={() => download(song)}>
             <NavIcon page="download" /> {t('Export')}
@@ -551,7 +546,6 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
   const kit = kitsInUse(midi).length > 0;
   const { settings, progress } = useStore();
   const stat = progress.songs?.[song.id];
-  const songSpans = useMemo(() => sectionSpans(song.song), [song.song]);
   /** What to hit: the pad's name with a kit, its key on the keyboard without one. */
   const padName = (i: typeof settings.padRetry) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const all = useMemo(() => playOrder(song.song), [song.id]);
@@ -607,7 +601,6 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
   /** The bars each section takes, with all its repeats. */
   const spans = useMemo(() => song.song.sections.map((_, i) => [all.findIndex((p) => p.section === i), all.findLastIndex((p) => p.section === i)] as [number, number]), [all]);
   const whole = range[0] === 0 && range[1] === all.length - 1;
-  const picked = whole ? '' : String(spans.findIndex(([a, z]) => a === range[0] && z === range[1]));
 
   // Another selection or tempo is another run.
   useEffect(() => {
@@ -737,11 +730,8 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
     };
   }, [running]);
 
-  /** Back to the whole song, played once: a part picked to loop is let go, and its loop with it. */
-  const clear = () => {
-    setRange([0, all.length - 1]);
-    setLoop(false);
-  };
+  /** Back to the whole song. Loop stays as it was set. */
+  const clear = () => setRange([0, all.length - 1]);
 
   const pick = (bar: number, extend: boolean) => {
     // Clicking the one bar that is already picked puts the whole song back.
@@ -778,39 +768,6 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
             </p>
           )}
         </div>
-        <SongTempo song={song.song} speed={speed} disabled={running} onChange={setSpeed} />
-      </div>
-
-      <div class="player-loop">
-        {away && <StripLead title={song.song.title} onBack={onClose} />}
-        <div class="player-loop-head">
-          <span class="eyebrow">{stat?.sections?.some((l) => l !== null) ? `${t('Sections')} · ${t('Best accuracy')}` : t('Sections')}</span>
-          <span class="player-loop-tools">
-            {picked === '-1' && <span class="range-chip">{t('Custom range: {bars}', { bars: from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 }) })}</span>}
-            <button type="button" class="whole" aria-pressed={whole} disabled={running} onClick={clear}>{t('Whole song')}</button>
-            <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
-                setLoop(!loop);
-                if (runner.current) runner.current.loop = !loop;
-              }}>
-              <NavIcon page="loop" />
-              {t('Loop')}
-            </button>
-          </span>
-        </div>
-        <SectionStrip
-          song={song.song}
-          spans={songSpans}
-          levels={stat?.sections}
-          size="big"
-          ruler
-          current={picked === '' || picked === '-1' ? null : Number(picked)}
-          disabled={running}
-          onPick={(i) => {
-            if (picked === String(i)) return clear();
-            setRange(spans[i]!);
-            setLoop(true);
-          }}
-        />
       </div>
 
       {stat && stat.plays > 0 && (
@@ -820,7 +777,7 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
             <dd>
               {hasBest(stat) ? (
                 <>
-                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong> <small>{t('at {pct}%', { pct: Math.round(stat.bestAt) })}</small>
+                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong>
                 </>
               ) : (
                 <small>{t('No full run yet')}</small>
@@ -851,16 +808,44 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
         </dl>
       )}
 
-      {!running && (
-        <p class="song-help">
-          {!whole && (
-            <>
-              {rich(loop ? 'Looping {part}.' : 'Playing {part}.', { part: <strong>{picked === '' || picked === '-1' ? (from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })) : song.song.sections[Number(picked)]!.name}</strong> })}{' '}
-            </>
-          )}
-          {t('Click a section above, or a bar on the staff; shift-click to take a range.')}
-        </p>
-      )}
+      <div class="song-strip">
+        {away && <StripLead title={song.song.title} onBack={onClose} />}
+        <div class="song-group">
+          <RangePicker
+            song={song.song}
+            spans={spans}
+            range={range}
+            total={all.length}
+            levels={stat?.sections}
+            disabled={running}
+            onRange={setRange}
+            onWhole={clear}
+          />
+        </div>
+        <div class="song-group strip-tempo">
+          <span class="stepper song-tempo" role="group" aria-label={t('Tempo')} title={countedIn(song.song.time.den)}>
+            <button type="button" disabled={running || speed <= MIN_SPEED} onClick={() => setSpeed(Math.max(MIN_SPEED, speed - 5))} aria-label={t('Slower')}>−</button>
+            <output aria-live="polite">
+              <span>{tempoText(song.song, speed)}</span>
+              {/* The widest this song's tempo can read, unseen, so the box never changes width and − and + stay put. */}
+              <span class="tempo-sizer" aria-hidden="true">{tempoText(song.song, MAX_SPEED)}</span>
+            </output>
+            <button type="button" disabled={running || speed >= MAX_SPEED} onClick={() => setSpeed(Math.min(MAX_SPEED, speed + 5))} aria-label={t('Faster')}>+</button>
+            {/* Always there beside − and +, so nothing moves; it does nothing until the tempo has been changed. */}
+            <button type="button" class="tempo-reset" disabled={running || speed === 100} onClick={() => setSpeed(100)} aria-label={t('Back to the written tempo, {bpm}', { bpm: tempoText(song.song) })} title={t('Back to the written tempo, {bpm}', { bpm: tempoText(song.song) })}>
+              <NavIcon page="reset" />
+            </button>
+          </span>
+        </div>
+        <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
+            setLoop(!loop);
+            if (runner.current) runner.current.loop = !loop;
+          }}>
+          <NavIcon page="loop" />
+          {t('Loop')}
+        </button>
+      </div>
+      {!running && <p class="song-help">{t('Click a bar on the staff to practise just that one. Shift-click another to take everything in between.')}</p>}
 
       <Staff
         bars={bars}
@@ -908,14 +893,128 @@ function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => 
 
       {done && !running && (
         <div ref={scoreAt}>
-          <Score done={done} song={song} speed={speed} />
+          <Score done={done} song={song} />
         </div>
       )}
     </section>
   );
 }
 
-function Score({ done, song, speed }: { done: Finished; song: Listed; speed: number }) {
+/**
+ * Which bars to play: a button naming what is picked, that opens the song's sections to pick from, with the whole song
+ * first and From/To fields last for an exact range. Picking bars never changes Loop; a range can also be clicked on the staff.
+ */
+function RangePicker({ song, spans, range, total, levels, disabled, onRange, onWhole }: {
+  song: Song;
+  spans: [number, number][];
+  range: [number, number];
+  total: number;
+  levels?: (number | null)[];
+  disabled: boolean;
+  onRange: (range: [number, number], section?: number) => void;
+  onWhole: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [from, to] = range;
+  const whole = from === 0 && to === total - 1;
+  const section = whole ? -1 : spans.findIndex(([a, z]) => a === from && z === to);
+  const bars = (a: number, z: number) => (a === z ? t('Bar {n}', { n: a + 1 }) : t('Bars {a}–{b}', { a: a + 1, b: z + 1 }));
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) box.current?.querySelector<HTMLElement>('.range-open')?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLElement>('[aria-checked="true"], .range-list button')?.focus();
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close(false);
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), close());
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  const pick = (fn: () => void) => () => {
+    fn();
+    close();
+  };
+  // A part named by its own bars, as imports often are, is named once.
+  const named = (i: number) => song.sections[i]!.name !== bars(spans[i]![0], spans[i]![1]);
+  /** A bar number typed in: digits only, kept within the song when it is left or Enter is pressed, and stepped with the arrow keys. */
+  const field = (id: string, label: string, value: number, change: (n: number) => void) => {
+    const set = (n: number) => change(Math.max(0, Math.min(total - 1, n - 1)));
+    return (
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={value + 1}
+        aria-label={label}
+        onInput={(e) => {
+          const el = e.currentTarget;
+          const digits = el.value.replace(/\D/g, '');
+          if (digits !== el.value) el.value = digits;
+        }}
+        onChange={(e) => {
+          const n = Number(e.currentTarget.value);
+          if (e.currentTarget.value && n > 0) set(n);
+          else e.currentTarget.value = String(value + 1);
+        }}
+        onKeyDown={(e) => {
+          const by = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+          if (by) {
+            e.preventDefault();
+            set(value + 1 + by);
+          } else if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+    );
+  };
+  return (
+    <div class="range" ref={box}>
+      <button type="button" class="range-open" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
+        <strong>{whole ? t('Whole song') : section >= 0 && named(section) ? song.sections[section]!.name : bars(from, to)}</strong>
+        <small>{!whole && section >= 0 && named(section) ? bars(from, to) : ''}</small>
+        <NavIcon page="down" />
+      </button>
+      {open && (
+        <div class="range-pop" role="dialog" aria-label={t('Bars')}>
+          <div class="range-list" role="radiogroup" aria-label={t('Part of the song')}>
+              <button type="button" role="radio" aria-checked={whole} onClick={pick(onWhole)}>
+                <span class="range-name">{t('Whole song')}</span>
+                <span class="range-bars" />
+              </button>
+            {song.sections.map((s, i) => {
+              const [a, z] = spans[i]!;
+              if (a < 0) return null;
+              const level = levels?.[i] ?? null;
+              return (
+                  <button key={i} type="button" role="radio" aria-checked={section === i} onClick={pick(() => onRange([a, z], i))}>
+                    <span class="range-name">
+                      {s.name}
+                    </span>
+                    <span class="range-bars">{named(i) ? bars(a, z) : ''}</span>
+                    {level !== null && <strong class={`range-level ${scoreTone(level)}`}>{Math.round(level * 100)}%</strong>}
+                  </button>
+                  );
+            })}
+          </div>
+          <div class="range-exact">
+            <label for="range-from">{t('Bars')}</label>
+            {field('range-from', t('First bar'), from, (n) => onRange([n, Math.max(to, n)]))}
+            <span>{t('to')}</span>
+            {field('range-to', t('Last bar'), to, (n) => onRange([Math.min(from, n), n]))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Score({ done, song }: { done: Finished; song: Listed }) {
   const { summary, order } = done;
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
   const clean = sum(summary.barClean);
@@ -944,7 +1043,6 @@ function Score({ done, song, speed }: { done: Finished; song: Listed; speed: num
           {done.newBest && (
             <li class="new-best">
               <strong>{t('New best')}</strong>
-              <span>{t('at {pct}%', { pct: speed })}</span>
             </li>
           )}
         </ul>
@@ -963,43 +1061,6 @@ function Score({ done, song, speed }: { done: Finished; song: Listed; speed: num
   );
 }
 
-/**
- * The song's tempo as it will be played, in BPM. It steps by 5% of the written tempo, so a song whose tempo changes
- * keeps its changes; typing a BPM sets the share that gives it.
- */
-function SongTempo({ song, speed, disabled, onChange }: { song: Song; speed: number; disabled: boolean; onChange: (pct: number) => void }) {
-  const base = song.bpm;
-  const clamp = (pct: number) => Math.max(MIN_SPEED, Math.min(MAX_SPEED, Math.round(pct)));
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    const bpm = Number(draft);
-    if (draft !== null && bpm > 0) onChange(clamp((bpm / base) * 100));
-    setDraft(null);
-  };
-  return (
-    <section class="deck-tempo player-tempo" aria-label={t('Tempo')}>
-      <span class="eyebrow">{t('Tempo')}</span>
-      <div class="stepper big" role="group" aria-label={t('Tempo')}>
-        <button type="button" disabled={disabled || speed <= MIN_SPEED} onClick={() => onChange(clamp(speed - 5))} aria-label={t('Slower')}>−</button>
-        <label>
-          <input
-            type="number"
-            value={draft ?? Math.round((base * speed) / 100)}
-            disabled={disabled}
-            aria-label={t('Tempo in beats per minute')}
-            onInput={(e) => setDraft(e.currentTarget.value)}
-            onChange={commit}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && commit()}
-          />
-          <span>BPM</span>
-        </label>
-        <button type="button" disabled={disabled || speed >= MAX_SPEED} onClick={() => onChange(clamp(speed + 5))} aria-label={t('Faster')}>+</button>
-      </div>
-      <span class="player-tempo-pct" title={countedIn(song.time.den)}>{rich('{pct} of {bpm}', { pct: <strong>{speed}%</strong>, bpm: Math.round(base) })}</span>
-    </section>
-  );
-}
 
 /** The demo groove, to try before importing a song: play it straight away, or keep it in the library. */
 function DemoCard({ onPlay, onAdd }: { onPlay: () => void; onAdd: () => void }) {
@@ -1018,7 +1079,7 @@ function DemoCard({ onPlay, onAdd }: { onPlay: () => void; onAdd: () => void }) 
           {tn('{n} bars', demo.bars)} · {clock(demo.seconds)} · {t('made in touchdrummer')}
         </p>
       </div>
-      <SectionStrip song={demo.song} spans={spans} size="mini" />
+      <SectionStrip song={demo.song} spans={spans} />
       <dl class="demo-figures">
         <div class="figure">
           <dt>{t('Tempo')}</dt>
