@@ -59,6 +59,18 @@ export const isSavedSetlist = (s: unknown): s is SavedSetlist =>
 export const fitSetlists = (list: readonly unknown[]): SavedSetlist[] =>
   list.filter(isSavedSetlist).slice(0, MAX_SETLISTS).map(({ id, name, songs, end }) => ({ id, name, songs: [...songs], ...(end === 'loop' ? { end } : {}) }));
 
+/**
+ * The songs and setlists in a save file, checked as the account's are. Each is left out when the file doesn't have it,
+ * as an export from before songs went into it doesn't, so importing such a file leaves this device's alone.
+ */
+export function libraryOf(data: unknown): { songs?: SavedSong[]; setlists?: SavedSetlist[] } {
+  const d = (data && typeof data === 'object' ? data : {}) as { songs?: unknown; setlists?: unknown };
+  return {
+    ...(Array.isArray(d.songs) ? { songs: fitSongs(d.songs.filter(isSavedSong)).map(({ id, text }) => ({ id, text })) } : {}),
+    ...(Array.isArray(d.setlists) ? { setlists: fitSetlists(d.setlists) } : {}),
+  };
+}
+
 export interface Payload {
   settings: Record<string, unknown>;
   progress: Progress;

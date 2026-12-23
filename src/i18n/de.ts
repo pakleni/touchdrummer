@@ -480,4 +480,5 @@ export const de: Dict = {
   'Slowest first': 'Langsamste zuerst',
   'Highest first': 'Höchste zuerst',
   'Drag rows to arrange': 'Zeilen zum Ordnen ziehen',
+  'Replace your progress, settings, songs and setlists with this file?': 'Fortschritt, Einstellungen, Songs und Setlists durch diese Datei ersetzen?',
 };

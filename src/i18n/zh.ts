@@ -462,4 +462,5 @@ export const zh: Dict = {
   'Slowest first': '最慢的在前',
   'Highest first': '最高的在前',
   'Drag rows to arrange': '拖动行来排列',
+  'Replace your progress, settings, songs and setlists with this file?': '用此文件替换你的进度、设置、歌曲和歌单？',
 };

@@ -243,6 +243,7 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
     const file = await download.path();
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).progress.history[0].take.length, 8, 'the export has the recordings in their lessons');
+    assert.ok(Array.isArray(JSON.parse(readFileSync(file, 'utf8')).songs) && Array.isArray(JSON.parse(readFileSync(file, 'utf8')).setlists), 'and the songs and setlists');
     await page.getByRole('button', { name: 'Reset progress' }).click();
     assert.deepEqual(await recordings(page), [], 'resetting clears them');
     await page.locator('input[type=file]').setInputFiles(file);

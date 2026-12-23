@@ -473,4 +473,5 @@ export const ur: Dict = {
   'Slowest first': 'سب سے سست پہلے',
   'Highest first': 'سب سے زیادہ پہلے',
   'Drag rows to arrange': 'ترتیب کے لیے قطاریں کھینچیں',
+  'Replace your progress, settings, songs and setlists with this file?': 'اپنی پیش رفت، ترتیبات، گانے اور سیٹ لسٹیں اس فائل سے بدل دیں؟',
 };

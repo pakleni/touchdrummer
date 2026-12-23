@@ -496,4 +496,5 @@ export const en = {
   'Slowest first': 'Slowest first',
   'Highest first': 'Highest first',
   'Drag rows to arrange': 'Drag rows to arrange',
+  'Replace your progress, settings, songs and setlists with this file?': 'Replace your progress, settings, songs and setlists with this file?',
 };

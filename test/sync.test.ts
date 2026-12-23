@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonical, isBlank, type Meta, payloadOf, plan } from '../src/core/sync.ts';
+import { canonical, isBlank, libraryOf, type Meta, payloadOf, plan } from '../src/core/sync.ts';
 import { newProgress } from '../src/core/progress.ts';
 
 const server = (over = {}) => ({ hasData: true, version: 3, hash: 'S', ...over });
@@ -52,4 +52,15 @@ test('a fresh progress is blank, one with a lesson is not', () => {
   assert.equal(isBlank(newProgress()), true);
   assert.equal(isBlank({ ...newProgress(), lessons: 1 }), false);
   assert.equal(isBlank({ ...newProgress(), days: { '2026-12-12': 5 } }), false);
+});
+
+test('a save file brings its songs and setlists, checked as the account does; a file from before them brings neither', () => {
+  const file = {
+    songs: [{ id: 'a', text: '{}', extra: 1 }, { id: '', text: 'no id' }, 'junk'],
+    setlists: [{ id: 's', name: 'Gig', songs: ['a'], end: 'loop' }, { id: 'bad' }],
+  };
+  assert.deepEqual(libraryOf(file), { songs: [{ id: 'a', text: '{}' }], setlists: [{ id: 's', name: 'Gig', songs: ['a'], end: 'loop' }] });
+  assert.deepEqual(libraryOf({ songs: [], setlists: [] }), { songs: [], setlists: [] }, 'an export with none clears them');
+  assert.deepEqual(libraryOf({ version: 3, progress: {} }), {}, 'an older export leaves them alone');
+  assert.deepEqual(libraryOf(null), {});
 });
