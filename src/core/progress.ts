@@ -1,3 +1,4 @@
+import { cleanSongStats, type SongStat } from './songstats.ts';
 import { ELEMENTS, INITIAL_ELEMENTS } from './elements.ts';
 import type { BarTake, RawHit, Recording, Tally } from './scoring.ts';
 
@@ -93,6 +94,8 @@ export interface Progress {
   lessons: number;
   /** The fastest tempo each rudiment has been played cleanly at, in quarter notes a minute. */
   rudiments: Record<string, number>;
+  /** Each song's own record, by song id. Left out until a song has been played. */
+  songs?: Record<string, SongStat>;
 }
 
 export const newProgress = (): Progress => ({
@@ -399,7 +402,9 @@ export function completeProgress(p: Progress & { daily?: { date?: string; second
     if (daily?.date && Number.isFinite(daily.seconds)) days[daily.date] = Math.max(days[daily.date] ?? 0, daily.seconds!);
   }
   const rudiments = Object.fromEntries(Object.entries(rest.rudiments ?? {}).filter(([, bpm]) => Number.isFinite(bpm) && bpm > 0));
-  return { ...rest, days, lessons: rest.lessons ?? rest.history.length, rudiments };
+  const { songs: songStats, ...kept } = rest;
+  const songs = cleanSongStats(songStats);
+  return { ...kept, days, lessons: rest.lessons ?? rest.history.length, rudiments, ...(songs ? { songs } : {}) };
 }
 
 /** Keep a rudiment's tempo if it is the fastest it has been played cleanly at. */

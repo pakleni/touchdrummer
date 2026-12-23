@@ -122,31 +122,6 @@ export function TopButton() {
   );
 }
 
-/** A number typed straight in, kept within its range when it is left. */
-export function NumberField(props: { id: string; label: string; value: number; min: number; max: number; disabled?: boolean; onChange: (n: number) => void }) {
-  const { value, min, max } = props;
-  // Dressed as the steppers' number, without their buttons.
-  return (
-    <span class="stepper">
-      <input
-        id={props.id}
-        type="number"
-        inputMode="numeric"
-        min={min}
-        max={max}
-        value={value}
-        disabled={props.disabled}
-        aria-label={props.label}
-        onChange={(e) => {
-          const n = e.currentTarget.valueAsNumber;
-          if (Number.isFinite(n)) props.onChange(Math.max(min, Math.min(max, Math.round(n))));
-          else e.currentTarget.value = String(value);
-        }}
-      />
-    </span>
-  );
-}
-
 /** A name that is edited where it stands: it looks like the heading until it is hovered or focused. Enter keeps the change, Esc undoes it. */
 export function TitleField({ id, value, label, max, onRename }: { id: string; value: string; label: string; max: number; onRename: (name: string) => void }) {
   return (

@@ -2,6 +2,9 @@ import { type Played, type Song, tempoRange } from '../core/song.ts';
 
 /** What the song players share. */
 
+/** What a song row carries when it is dragged onto a setlist: the song's id. */
+export const SONG_DRAG = 'application/x-touchdrummer-song';
+
 /** After a run ends, pad hits are ignored for a moment, so the last notes don't start the next run. */
 export const PAD_GUARD_MS = 1500;
 

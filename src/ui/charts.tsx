@@ -63,23 +63,23 @@ export function LineChart({ title, values, labels, domain, unit = '' }: { title:
 const SW = 240;
 const SH = 64;
 
-/** A small accuracy line for hover cards: one point per lesson, with the mastery mark dashed. */
-export function Sparkline({ values, label, goal }: { values: number[]; label: string; goal?: number }) {
+/** A small accuracy line for hover cards: one point per lesson, with the mastery mark dashed. `width` draws it wider, for a row rather than a card. */
+export function Sparkline({ values, label, goal, width = SW }: { values: number[]; label: string; goal?: number; width?: number }) {
   if (values.length === 0) return <p class="muted small">{t('No lessons with this yet.')}</p>;
   const pad = 6;
   const right = 30;
   // Zoom in on the range the scores actually cover, in steps of 10, so small changes show.
   const lo = Math.max(0, Math.floor((Math.min(...values, goal ?? 100) - 5) / 10) * 10);
-  const x = (i: number) => (values.length === 1 ? (SW - right) / 2 : pad + (i * (SW - right - 2 * pad)) / (values.length - 1));
+  const x = (i: number) => (values.length === 1 ? (width - right) / 2 : pad + (i * (width - right - 2 * pad)) / (values.length - 1));
   const y = (v: number) => SH - pad - ((v - lo) / (100 - lo)) * (SH - 2 * pad);
   const last = values.at(-1)!;
   return (
-    <svg class="sparkline" viewBox={`0 0 ${SW} ${SH}`} role="img" aria-label={`${label}: ${values.join('%, ')}%`}>
-      <line class="gridline" x1={0} x2={SW - right} y1={y(100)} y2={y(100)} />
-      <line class="gridline" x1={0} x2={SW - right} y1={y(lo)} y2={y(lo)} />
-      <text class="tick" x={SW - right + 5} y={y(100) + 4}>100%</text>
-      <text class="tick" x={SW - right + 5} y={y(lo) + 4}>{lo}%</text>
-      {goal !== undefined && <line class="goal" x1={0} x2={SW - right} y1={y(goal)} y2={y(goal)} />}
+    <svg class="sparkline" viewBox={`0 0 ${width} ${SH}`} role="img" aria-label={`${label}: ${values.join('%, ')}%`}>
+      <line class="gridline" x1={0} x2={width - right} y1={y(100)} y2={y(100)} />
+      <line class="gridline" x1={0} x2={width - right} y1={y(lo)} y2={y(lo)} />
+      <text class="tick" x={width - right + 5} y={y(100) + 4}>100%</text>
+      <text class="tick" x={width - right + 5} y={y(lo) + 4}>{lo}%</text>
+      {goal !== undefined && <line class="goal" x1={0} x2={width - right} y1={y(goal)} y2={y(goal)} />}
       {values.length > 1 && <polyline class="line" points={values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />}
       <circle class="dot" cx={x(values.length - 1)} cy={y(last)} r={3.5} />
     </svg>

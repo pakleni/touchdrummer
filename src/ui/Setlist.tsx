@@ -1,17 +1,21 @@
+import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { type LessonSummary, Runner, type RunnerState } from '../audio/runner.ts';
 import { clicksOf, INSTRUMENT_NAMES } from '../core/music.ts';
 import { toleranceAt } from '../core/progress.ts';
 import { playOrder, quarterBpm } from '../core/song.ts';
+import { clock, duration, setlistDuration } from '../core/songinfo.ts';
+import { recordSongRun, type SongRun } from '../core/songstats.ts';
 import { MAX_SETLISTS, type SavedSetlist } from '../core/sync.ts';
 import { rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
 import { setlists, useSetlists } from '../setlists.ts';
 import { type Listed, useSongs } from '../songs.ts';
 import { recordPracticeTime, store, useStore } from '../store.ts';
-import { BackButton, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
-import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
+import { BackButton, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
+import { BestBadge, scoreTone } from './SongVisuals.tsx';
+import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
 import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { useMidi } from './useMidi.ts';
@@ -31,10 +35,10 @@ function entriesOf(list: SavedSetlist, library: Listed[]) {
   });
 }
 
-export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onClose: () => void }) {
+export function SetlistPlayer({ setlist, onClose, start = false }: { setlist: SavedSetlist; onClose: () => void; start?: boolean }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
-  const { settings } = useStore();
+  const { settings, progress } = useStore();
   const padName = (i: typeof settings.padRetry) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const library = useSongs();
   const entries = entriesOf(setlist, library);
@@ -53,8 +57,19 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
   const done = useRef<Played[]>([]);
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
   const reveal = useRef<((bar: number) => void) | null>(null);
-  const live = useRef({ entries, speed });
-  live.current = { entries, speed };
+  const live = useRef({ entries, speed, end: setlist.end ?? 'stop' });
+  live.current = { entries, speed, end: setlist.end ?? 'stop' };
+  /** Adds a run to the song's own record, with how each section went. Nothing heard, nothing recorded. */
+  const recordRun = (song: Listed, summary: LessonSummary, tempoPct: number, full: boolean) => {
+    if (summary.hits === 0) return;
+    const sections: SongRun['sections'] = {};
+    playOrder(song.song).forEach((p, k) => {
+      const sec = (sections[p.section] ??= { plays: 0, clean: 0 });
+      sec.plays += summary.barPlays[k] ?? 0;
+      sec.clean += summary.barClean[k] ?? 0;
+    });
+    store.progress((p) => recordSongRun(p, song.id, { accuracy: summary.accuracy, seconds: summary.seconds, tempoPct, full, sections }));
+  };
 
   const at = Math.min(current, Math.max(0, entries.length - 1));
   const shown = entries[at]?.song ?? null;
@@ -96,6 +111,8 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
     r.onDone = (summary) => {
       runner.current = null;
       recordPracticeTime(summary.seconds);
+      // A song played through in the set counts toward its own best, as it would on its own.
+      recordRun(entry.song, summary, pct, true);
       done.current.push({ title: song.title, summary });
       next(i + 1);
     };
@@ -109,8 +126,9 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
   const next = (i: number) => {
     const { entries: list } = live.current;
     if (!active.current) return finish();
-    // Played to the end: the next run starts from the top again.
+    // Played to the end: round again if the set loops, otherwise the next run starts from the top.
     if (i >= list.length) {
+      if (live.current.end === 'loop' && list.length) return play(0);
       setCurrent(0);
       return finish();
     }
@@ -138,14 +156,22 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
     if (r) {
       const { seconds, played: hit, summary } = r.stop();
       if (hit) recordPracticeTime(seconds);
-      // The song cut short still shows, with the bars judged so far.
-      if (summary.barPlays.some((n) => n > 0)) done.current.push({ title: live.current.entries[current]?.song.song.title ?? '', summary });
+      // The song cut short still shows, with the bars judged so far, and counts as a run that isn't a whole one.
+      const cut = live.current.entries[current]?.song;
+      if (cut && summary.barPlays.some((n) => n > 0)) {
+        recordRun(cut, summary, live.current.speed, false);
+        done.current.push({ title: cut.song.title, summary });
+      }
     }
     finish();
   };
 
   const act = useRef({ begin, stop });
   act.current = { begin, stop };
+  // Opened with Play setlist, it starts at once; the click that opened it lets the sound start.
+  useEffect(() => {
+    if (start) void act.current.begin();
+  }, []);
 
   useEffect(
     () =>
@@ -193,48 +219,153 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
     scoreAt.current?.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
   }, [played]);
 
+  const total = setlistDuration(entries.map((e) => e.song.song), speed);
+  const nextUp = entries[at + 1]?.song ?? (setlist.end === 'loop' ? entries[0]?.song : undefined);
+  /** The song being dragged, by its place in the list, and the place it would land. */
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const rows = useRef<HTMLOListElement>(null);
+  const rowsShown = drag ? (() => {
+    const rest = entries.filter((e) => e.at !== drag.from);
+    rest.splice(drag.to, 0, entries.find((e) => e.at === drag.from)!);
+    return rest;
+  })() : entries;
+  /** Moves a song, keeping the song picked to start from picked wherever it ends up. */
+  const reorder = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= setlist.songs.length) return;
+    setlists.move(setlist.id, from, to);
+    setCurrent((c) => (c === from ? to : from < c && to >= c ? c - 1 : from > c && to <= c ? c + 1 : c));
+  };
+  /** Where a pointer at height `y` would drop the song: after every other row whose middle is above it. */
+  const placeAt = (from: number, y: number) =>
+    [...rows.current!.children].filter((li) => Number((li as HTMLElement).dataset.place) !== from).filter((li) => {
+      const r = li.getBoundingClientRect();
+      return r.top + r.height / 2 < y;
+    }).length;
+  const grab = (e: PointerEvent, from: number) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    grip.focus();
+    setDrag({ from, to: from });
+    const over = (m: PointerEvent) => setDrag({ from, to: placeAt(from, m.clientY) });
+    const drop = (u: PointerEvent) => {
+      grip.removeEventListener('pointermove', over);
+      grip.removeEventListener('pointerup', drop);
+      grip.removeEventListener('pointercancel', drop);
+      if (u.type === 'pointerup') reorder(from, placeAt(from, u.clientY));
+      setDrag(null);
+    };
+    grip.addEventListener('pointermove', over);
+    grip.addEventListener('pointerup', drop);
+    grip.addEventListener('pointercancel', drop);
+  };
+  /** The arrow keys move a song a place; the grip keeps the keyboard after the row has moved. */
+  const nudge = (e: KeyboardEvent, from: number) => {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    reorder(from, from + by);
+    requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-place="${from + by}"] .song-grip`)?.focus());
+  };
+
   return (
     <section class="lesson song-player setlist-player" aria-label={setlist.name}>
-      <div class="song-head">
-        <div class="song-title" ref={head}>
-          <BackButton onClick={onClose} />
+      <div class="player-head setlist-head">
+        <div class="player-title" ref={head}>
+          <div class="player-eyebrow">
+            <BackButton onClick={onClose} />
+            <span class="eyebrow">{t('Setlist')}</span>
+          </div>
           {running ? <h2>{setlist.name}</h2> : <TitleField id="setlist-name" label={t('Setlist name')} value={setlist.name} max={60} onRename={(name) => setlists.rename(setlist.id, name)} />}
         </div>
-        <div class="setlist-head-end">
-          <p class="song-meta">{tn('{n} songs', entries.length)}</p>
-          {!running && <SongPicker library={library} counts={setlist.songs} startOpen={setlist.songs.length === 0} onPick={(id) => setlists.push(setlist.id, id)} />}
+        <div class="setlist-total">
+          <strong>{clock(total)}</strong>
+          <span class="eyebrow">{t('Total')}</span>
         </div>
       </div>
 
-      <ol class="setlist-songs">
-        {entries.map(({ at: place, song }, i) => (
-          <li key={`${song.id}-${place}`} aria-current={i === at ? 'true' : undefined}>
-            <button type="button" class="song-pick" disabled={running} onClick={() => setCurrent(i)}>
-              <strong>{song.song.title}</strong>
-              <span>{song.song.time.text} · {tempoText(song.song, speed)} · {tn('{n} bars', song.bars)}</span>
-            </button>
-            {!running && (
-              <span class="setlist-tools">
-                <button type="button" aria-label={t('Move up')} title={t('Move up')} disabled={place === 0} onClick={() => setlists.move(setlist.id, place, -1)}>↑</button>
-                <button type="button" aria-label={t('Move down')} title={t('Move down')} disabled={place === setlist.songs.length - 1} onClick={() => setlists.move(setlist.id, place, 1)}>↓</button>
-                <button type="button" aria-label={t('Take out of the setlist')} title={t('Take out of the setlist')} onClick={() => setlists.drop(setlist.id, place)}>×</button>
-              </span>
-            )}
-          </li>
-        ))}
-      </ol>
+      <div class="set-table">
+        <div class="set-row set-heads" aria-hidden="true">
+          <span />
+          <span class="eyebrow">#</span>
+          <span class="eyebrow">{t('Song')}</span>
+          <span class="eyebrow set-num">{t('Time')}</span>
+          <span class="eyebrow set-num">BPM</span>
+          <span class="eyebrow set-num">{t('Length')}</span>
+          <span class="eyebrow set-num">{t('Best')}</span>
+          <span class="set-add">{!running && <SongPicker library={library} counts={setlist.songs} startOpen={setlist.songs.length === 0} onPick={(id) => setlists.push(setlist.id, id)} />}</span>
+        </div>
+        <ol class={`set-songs${drag ? ' dragging' : ''}`} ref={rows}>
+          {rowsShown.map(({ at: place, song }, i) => {
+            const bpm = Math.round(song.song.bpm);
+            return (
+              <Fragment key={`${song.id}-${place}`}>
+                <li class={`set-row${drag?.from === place ? ' lifted' : ''}`} data-place={place} aria-current={!drag && i === at ? 'true' : undefined}>
+                  <span class="set-grip">
+                    {!running && entries.length > 1 && (
+                      <button type="button" class="song-grip" aria-label={t('Move {title}', { title: song.song.title })} title={t('Drag to reorder, or use the arrow keys')} onPointerDown={(e) => grab(e, place)} onKeyDown={(e) => nudge(e, place)}>
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+                      </button>
+                    )}
+                  </span>
+                  <span class="set-step">{String(i + 1).padStart(2, '0')}</span>
+                  <span class="set-song">
+                    <button type="button" class="song-pick" disabled={running} onClick={() => setCurrent(i)}>
+                      <strong>{song.song.title}</strong>
+                    </button>
+                  </span>
+                  <span class="set-num set-sig">{song.song.time.text}</span>
+                  <span class="set-num set-figure">{Math.round((bpm * speed) / 100)}</span>
+                  <span class="set-num set-figure">{clock(duration(song.song, speed))}</span>
+                  <span class="set-best"><BestBadge stat={progress.songs?.[song.id]} /></span>
+                  <span class="set-tools">
+                    {!running && (
+                      <>
+                        <button type="button" class="row-tool danger" aria-label={t('Take out of the setlist')} title={t('Take out of the setlist')} onClick={() => setlists.drop(setlist.id, place)}><NavIcon page="trash" /></button>
+                      </>
+                    )}
+                  </span>
+                </li>
+              </Fragment>
+            );
+          })}
+        </ol>
+      </div>
+
       {entries.length > 0 && (
-        <div class="song-strip">
+        <div class="song-strip set-strip">
           {away && <StripLead title={setlist.name} onBack={onClose} />}
-          <div class="song-group">
-            <span class="song-label">{t('Tempo')}</span>
-            <Step label={t('Tempo')} value={speed} min={MIN_SPEED} max={MAX_SPEED} step={5} disabled={running} onChange={setSpeed} />
-            <span class="song-count">%</span>
+          {shown && (
+            <span class="set-now">
+              <strong>{String(at + 1).padStart(2, '0')} · {shown.song.title}</strong>
+              {nextUp && <small>{t('Next: {title}', { title: nextUp.song.title })}</small>}
+            </span>
+          )}
+          <div class="song-group strip-tempo">
+            <span class="song-label" aria-hidden="true">{t('Tempo')}</span>
+            <span class="stepper song-tempo" role="group" aria-label={t('Tempo, all songs')}>
+              <button type="button" disabled={running || speed <= MIN_SPEED} onClick={() => setSpeed(Math.max(MIN_SPEED, speed - 5))} aria-label={t('Slower')}>−</button>
+              <output aria-live="polite">
+                <span>{speed}%</span>
+                {/* The widest it can read, unseen, so the box never changes width and − and + stay put. */}
+                <span class="tempo-sizer" aria-hidden="true">{MAX_SPEED}%</span>
+              </output>
+              <button type="button" disabled={running || speed >= MAX_SPEED} onClick={() => setSpeed(Math.min(MAX_SPEED, speed + 5))} aria-label={t('Faster')}>+</button>
+              <button type="button" class="tempo-reset" disabled={running || speed === 100} onClick={() => setSpeed(100)} aria-label={t('Back to the written tempo, {bpm}', { bpm: '100%' })} title={t('Back to the written tempo, {bpm}', { bpm: '100%' })}>
+                <NavIcon page="reset" />
+              </button>
+            </span>
           </div>
+          {entries.length > 1 && (
+            <button type="button" class="song-loop" aria-pressed={setlist.end === 'loop'} title={t('Loop the set')} onClick={() => setlists.setEnd(setlist.id, setlist.end === 'loop' ? 'stop' : 'loop')}>
+              <NavIcon page="loop" />
+              {t('Loop')}
+            </button>
+          )}
         </div>
       )}
-      {!running && entries.length > 1 && <p class="song-help">{t('Each song starts with a count-in at its own tempo. Click a song to start from it.')}</p>}
-
+      {entries.length > 1 && !running && <p class="song-help">{t('Each song counts itself in at its own tempo. Click a row to start from it.')}</p>}
       {shown && (
         <Staff
           key={`${shown.id}-${at}`}
@@ -260,7 +391,7 @@ export function SetlistPlayer({ setlist, onClose }: { setlist: SavedSetlist; onC
       ) : !running ? (
         <div class="idle">
           <p>
-            {at > 0 ? t('From song {n}, {title}.', { n: at + 1, title: shown!.song.title }) : ''}{' '}
+            {at > 0 ? rich('From song {n}, {title}.', { n: String(at + 1), title: <strong>{shown!.song.title}</strong> }) : ''}{' '}
             {rich(kit ? 'Hit {pad} to start.' : 'Hit {pad} to start (or press Enter).', { pad: <strong>{padName(settings.padNext)}</strong> })}
           </p>
           <span class="idle-actions">
@@ -322,9 +453,8 @@ function SongPicker({ library, counts, startOpen, onPick }: { library: Listed[];
   const times = (id: string) => counts.filter((c) => c === id).length;
   return (
     <div class="song-picker" ref={wrap}>
-      <button type="button" ref={trigger} class="song-picker-open" aria-expanded={open} aria-haspopup="dialog" disabled={!library.length} onClick={() => (open ? close() : setOpen(true))}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        {t('Add songs')}
+      <button type="button" ref={trigger} class="row-tool song-picker-open" aria-label={t('Add songs')} title={t('Add songs')} aria-expanded={open} aria-haspopup="dialog" disabled={!library.length} onClick={() => (open ? close() : setOpen(true))}>
+        <NavIcon page="plus" />
       </button>
       {open && (
         <div class="song-picker-pop" role="dialog" aria-label={t('Add songs')}>
@@ -368,17 +498,30 @@ function SetScore({ played }: { played: Played[] }) {
   const clean = sum(played.map((p) => sum(p.summary.barClean)));
   const total = sum(played.map((p) => sum(p.summary.barPlays)));
   return (
-    <div class="song-score" aria-live="polite">
-      <p class="song-total">
-        {rich('{pct} accurate · {clean} of {total} bars clean', { pct: <strong>{Math.round((strokes ? accurate / strokes : 0) * 100)}%</strong>, clean, total })}
-      </p>
-      <ul class="setlist-score">
+    <div class="results song-results" aria-live="polite">
+      <div class="results-head">
+        <div>
+          <span class="big-number">{Math.round((strokes ? accurate / strokes : 0) * 100)}%</span>
+          <span class="muted"> {t('accurate')}</span>
+        </div>
+        <ul class="facts">
+          <li>
+            <strong>{clean} / {total}</strong>
+            <span>{t('clean bars')}</span>
+          </li>
+          <li>
+            <strong>{played.length}</strong>
+            <span>{t('Songs')}</span>
+          </li>
+        </ul>
+      </div>
+      <ul class="set-results">
         {played.map((p, i) => (
           <li key={i}>
-            <span>{p.title}</span>
-            <span>
-              {Math.round(p.summary.accuracy * 100)}% · {sum(p.summary.barClean)} / {sum(p.summary.barPlays)}
-            </span>
+            <span class="set-step">{String(i + 1).padStart(2, '0')}</span>
+            <span class="set-results-title">{p.title}</span>
+            <strong class={scoreTone(p.summary.accuracy)}>{Math.round(p.summary.accuracy * 100)}%</strong>
+            <span class="muted">{sum(p.summary.barClean)} / {sum(p.summary.barPlays)}</span>
           </li>
         ))}
       </ul>
@@ -386,44 +529,122 @@ function SetScore({ played }: { played: Played[] }) {
   );
 }
 
-/** The setlists, under the songs: pick one to play it or change it. */
-export function Setlists({ picked, onPicked }: { picked: string | null; onPicked: (id: string) => void }) {
-  const lists = useSetlists();
-  const library = useSongs();
-  if (!library.length && !lists.length) return null;
-  const create = () => {
-    const id = setlists.add(t('Setlist {n}', { n: lists.length + 1 }));
-    if (id) onPicked(id);
-  };
+/** A setlist as a card: its songs in order with their lengths, the running time, and the way to play or change it. A song dropped on it joins the end. */
+function SetlistCard({ list, library, onOpen }: { list: SavedSetlist; library: Listed[]; onOpen: (id: string, play?: boolean) => void }) {
+  const entries = entriesOf(list, library);
+  const total = setlistDuration(entries.map((e) => e.song.song));
+  const [over, setOver] = useState(false);
+  const carries = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(SONG_DRAG);
   return (
-    <section class="lesson song-library" aria-label={t('Setlists')}>
-      <div class="song-head">
-        <h2>{t('Setlists')}</h2>
-        <div class="song-actions">
-          <button type="button" disabled={lists.length >= MAX_SETLISTS} title={lists.length >= MAX_SETLISTS ? t('You can keep up to {n} setlists. Delete one first.', { n: MAX_SETLISTS }) : undefined} onClick={create}>{t('New setlist')}</button>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the click is a shortcut for the mouse; the keyboard opens the setlist with the name button inside.
+    <section
+      class={`lesson setlist-card${over ? ' dropping' : ''}`}
+      aria-label={list.name}
+      onClick={(e) => {
+        // The card opens the setlist, except where a button of its own was clicked.
+        if (!(e.target as Element).closest('button')) onOpen(list.id);
+      }}
+      onDragOver={(e) => {
+        if (!carries(e)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        const id = e.dataTransfer?.getData(SONG_DRAG);
+        setOver(false);
+        if (!id) return;
+        e.preventDefault();
+        setlists.push(list.id, id);
+      }}
+    >
+      <div class="setlist-card-head">
+        <div class="setlist-card-name">
+          <span class="eyebrow">{t('Setlist')} · {tn('{n} songs', entries.length)}</span>
+          <h3>
+            <button type="button" class="setlist-card-open" onClick={() => onOpen(list.id)}>{list.name}</button>
+          </h3>
+        </div>
+        <div class="setlist-card-total">
+          <strong>{clock(total)}</strong>
+          <span class="eyebrow">{t('Total')}</span>
         </div>
       </div>
-      {lists.length === 0 ? (
-        <p class="song-empty">{t('A setlist plays songs back to back, with a count-in before each one.')}</p>
+      {entries.length > 0 ? (
+        <ol class="setlist-card-songs">
+          {entries.map((e, i) => (
+            <li key={`${e.at}-${e.song.id}`}>
+              <span class="setlist-step">{String(i + 1).padStart(2, '0')}</span>
+              <span class="setlist-card-title">{e.song.song.title}</span>
+              <span class="setlist-card-length">{clock(e.song.seconds)}</span>
+            </li>
+          ))}
+        </ol>
       ) : (
-        <ul class="song-list">
-          {lists.map((l) => {
-            const entries = entriesOf(l, library);
-            return (
-              <li key={l.id}>
-                <button type="button" class="song-pick" aria-current={picked === l.id ? 'true' : undefined} onClick={() => onPicked(l.id)}>
-                  <strong>{l.name}</strong>
-                  <span>{tn('{n} songs', entries.length)} · {tn('{n} bars', entries.reduce((n, e) => n + e.song.bars, 0))}</span>
-                </button>
-                <span class="row-tools">
-                  <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: l.name })) && setlists.remove(l.id)}>
-                    <NavIcon page="trash" />
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <p class="song-empty">{t('Add songs from your library, in the order you want to play them.')}</p>
+      )}
+      <div class="setlist-card-actions">
+        <button type="button" disabled={!entries.length} onClick={() => onOpen(list.id, true)}>
+          <NavIcon page="play" /> {t('Play setlist')}
+        </button>
+        <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: list.name })) && setlists.remove(list.id)}>
+          <NavIcon page="trash" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The setlists beside the songs, as cards, and a place to drop a song to start a new one. */
+export function Setlists({ onOpen }: { onOpen: (id: string, play?: boolean) => void }) {
+  const lists = useSetlists();
+  const library = useSongs();
+  const [over, setOver] = useState(false);
+  if (!library.length && !lists.length) return null;
+  const full = lists.length >= MAX_SETLISTS;
+  const create = (first?: string) => {
+    const id = setlists.add(t('Setlist {n}', { n: lists.length + 1 }));
+    if (!id) return;
+    if (first) setlists.push(id, first);
+    onOpen(id);
+  };
+  const carries = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(SONG_DRAG);
+  return (
+    <section class="setlists" aria-label={t('Setlists')}>
+      <div class="setlists-head">
+        <h2>{t('Setlists')}</h2>
+        <button type="button" disabled={full} title={full ? t('You can keep up to {n} setlists. Delete one first.', { n: MAX_SETLISTS }) : undefined} onClick={() => create()}>
+          <NavIcon page="plus" /> {t('New setlist')}
+        </button>
+      </div>
+      {lists.length === 0 && <p class="song-empty">{t('A setlist plays songs back to back, with a count-in before each one.')}</p>}
+      {lists.map((l) => (
+        <SetlistCard key={l.id} list={l} library={library} onOpen={onOpen} />
+      ))}
+      {library.length > 0 && !full && (
+        <button
+          type="button"
+          class={`setlist-drop${over ? ' dropping' : ''}`}
+          onClick={() => create()}
+          onDragOver={(e) => {
+            if (!carries(e)) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            const id = e.dataTransfer?.getData(SONG_DRAG);
+            setOver(false);
+            if (!id) return;
+            e.preventDefault();
+            create(id);
+          }}
+        >
+          <strong>{t('Drag a song here')}</strong>
+          <span>{t('to start a new setlist with it.')}</span>
+        </button>
       )}
     </section>
   );

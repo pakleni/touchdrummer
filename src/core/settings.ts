@@ -18,6 +18,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly (string | number)[]>> = {
   lessonBars: [8, 12, 16],
   calibration: ['none', 'done', 'skipped'],
   theme: ['system', 'light', 'dark'],
+  songSort: ['recent', 'title', 'tempo', 'best', 'mine'],
   padRetry: INSTRUMENTS,
   padNext: INSTRUMENTS,
   padListen: INSTRUMENTS,

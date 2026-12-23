@@ -864,8 +864,12 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     assert.equal(await devE.locator('.bar-hit').count(), 6, 'two rounds of a three-bar part');
     await devE.locator('.bar-hit').nth(1).click();
     await devE.locator('.bar-hit').nth(2).click({ modifiers: ['Shift'] });
-    assert.deepEqual(await devE.locator('.song-strip input[type=number]').evaluateAll((els) => els.map((e) => e.value)), ['2', '3', '100'], 'the tempo is a percentage of the written one');
-    assert.match(await devE.locator('.song-strip').textContent(), /120 BPM/, 'with the tempo it plays at beside it');
+    assert.match(await devE.locator('.range-open').textContent(), /Bars 2–3/, 'a shift-click takes the bars in between');
+    assert.match(await devE.locator('.song-tempo output > span:first-child').textContent(), /^120 BPM$/, 'the tempo reads in BPM');
+    await devE.getByRole('button', { name: 'Faster' }).click();
+    assert.match(await devE.locator('.song-tempo output > span:first-child').textContent(), /^126 BPM$/, 'and steps by a twentieth of the written tempo');
+    await devE.getByRole('button', { name: /^Back to the written tempo/ }).click();
+    assert.match(await devE.locator('.song-tempo output > span:first-child').textContent(), /^120 BPM$/, 'and goes back to it in one click');
     await devE.screenshot({ path: SHOTS + '17-songs.png' });
     await devE.getByRole('button', { name: 'Listen first' }).click();
     await devE.getByRole('button', { name: 'Stop (Esc)' }).waitFor();
@@ -877,7 +881,8 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
     await devF.goto(url + '#songs');
     await until('the song arriving on a new device', async () => JSON.parse((await devF.evaluate(() => localStorage.getItem('touchdrummer-songs'))) ?? '[]').length === 1);
     await devF.locator('.song-list').waitFor();
-    await devF.getByRole('button', { name: 'Delete' }).click();
+    await devF.getByRole('button', { name: /^More for / }).click();
+    await devF.getByRole('menuitem', { name: 'Delete' }).click();
     await until('the deletion reaching the account', () => cloud.data?.songs === undefined);
     step('a song can be imported, bars picked and listened to, and it follows the account');
 
@@ -885,6 +890,25 @@ const JOBS = Number(process.env.E2E_JOBS) || 4;
 
 
 // A rudiment looped on two pads: played cleanly it keeps its tempo as the best, and the flams' grace notes come from the other pad.
+  // A first visit to Songs offers a demo groove: it plays without being saved, and Add to my songs keeps it.
+  scenario('songs demo', async () => {
+    const page = await newPage({}, noKit);
+    await page.goto(url + '#songs');
+    await page.getByRole('heading', { name: 'Bring a song to practise' }).waitFor();
+    await page.getByRole('button', { name: 'Play the demo' }).click();
+    await page.getByRole('heading', { name: 'Backbeat in four' }).waitFor();
+    await page.getByRole('button', { name: 'Stop (Esc)' }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('touchdrummer-songs')), null, 'playing the demo saves nothing');
+    await page.getByRole('button', { name: 'Add to my songs' }).click();
+    await page.locator('#song-name').waitFor();
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('touchdrummer-songs')));
+    assert.equal(saved.length, 1);
+    assert.equal(JSON.parse(saved[0].text).title, 'Backbeat in four');
+    await page.locator('.back').first().click();
+    await page.locator('.song-rack').getByText('Backbeat in four').waitFor();
+    step('the demo groove plays without being saved, and Add to my songs puts it in the library');
+  });
+
   scenario('rudiments', async () => {
     const page = await newPage();
     await page.goto(url);

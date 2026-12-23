@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { audio } from '../audio/engine.ts';
 import { Runner, type LessonSummary, type RunnerState } from '../audio/runner.ts';
@@ -7,24 +8,33 @@ import { toleranceAt } from '../core/progress.ts';
 import { type GpProblem, gpToSong } from '../core/gpsong.ts';
 import { midiToSong, type MidiProblem, type MidiWarning } from '../core/midisong.ts';
 import { type Played, playOrder, quarterBpm, type Song } from '../core/song.ts';
+import { clock, duration, sectionSpans } from '../core/songinfo.ts';
+import { MAX_SONGS } from '../core/sync.ts';
+import type { Progress } from '../core/progress.ts';
 import { useSetlists } from '../setlists.ts';
 import { type Listed, songs, useSongs } from '../songs.ts';
-import { rich, t, tn, tx } from '../i18n/index.ts';
+import { type Key, lang, rich, t, tn, tx } from '../i18n/index.ts';
 import { hits as padHits, keyFor, kitsInUse } from '../input/input.ts';
-import { recordPracticeTime, store, useStore } from '../store.ts';
+import { recordPracticeTime, type Settings, store, useStore } from '../store.ts';
 import { NavIcon } from './icons.tsx';
 import { Staff } from './Staff.tsx';
 import { toast } from './Toasts.tsx';
-import { BackButton, NumberField, Step, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
+import { BackButton, describeOffset, StripLead, TitleField, TopButton, useScrolledPast } from './common.tsx';
+import { Sparkline } from './charts.tsx';
 import { SetlistPlayer, Setlists } from './Setlist.tsx';
-import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, tempoText } from './songParts.ts';
+import { MAX_SPEED, MIN_SPEED, PAD_GUARD_MS, partLabels, SONG_DRAG, tempoText } from './songParts.ts';
+import { BestBadge, SectionStrip, scoreTone, SongThumb } from './SongVisuals.tsx';
 import { useMidi } from './useMidi.ts';
+import { DEMO_TEXT, demoSong } from '../demo/demo.ts';
+import { hasBest, recordSongRun, type SongRun, type SongStat } from '../core/songstats.ts';
 
-/** Demo of song mode: bring your own song as a file, play it through, loop a section. It never touches skill progress. */
+/** Songs: bring your own song as a file, play it through, loop a section. Each song keeps its own record; lesson progress is never touched. */
 
 interface Finished {
   summary: LessonSummary;
   order: Played[];
+  /** The run set the song's best. */
+  newBest?: boolean;
 }
 
 /** What the import button offers to open: song files, MIDI, and Guitar Pro, old versions included so they hear why they can't be read. */
@@ -108,16 +118,269 @@ function midiWarning(w: MidiWarning): string {
   return t('Nothing was on the drum channel (10), so every channel was read as drums.');
 }
 
-/** The library, in the person's own order: a grip on each row drags it to another place, or moves it with the arrow keys. */
-function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) => void }) {
+/** How a song is opened from the library: as it is, started straight away, or with one section looped. */
+export interface SongOpen {
+  play?: boolean;
+  section?: number;
+}
+
+type Sort = Settings['songSort'];
+/** Each order, and which way it runs. */
+const SORTS: [Sort, Key, Key][] = [
+  ['recent', 'Recent', 'Last played first'],
+  ['title', 'Title', 'A to Z'],
+  ['tempo', 'Tempo', 'Slowest first'],
+  ['best', 'Best', 'Highest first'],
+  ['mine', 'My order', 'Drag rows to arrange'],
+];
+
+/** The library in the order picked: recently played first (the rest in the person's own order), by title, tempo, best run, or as arranged. */
+function sorted(list: Listed[], sort: Sort, stats: Progress['songs'] = {}): Listed[] {
+  const by = (score: (s: Listed) => number) => [...list].sort((a, b) => score(b) - score(a));
+  if (sort === 'recent') return by((s) => stats[s.id]?.last ?? -1);
+  if (sort === 'title') return [...list].sort((a, b) => a.song.title.localeCompare(b.song.title, lang()));
+  if (sort === 'tempo') return [...list].sort((a, b) => a.song.bpm - b.song.bpm);
+  if (sort === 'best') return by((s) => (hasBest(stats[s.id]) ? stats[s.id]!.best : -1));
+  return list;
+}
+
+/** The order to pick, as a group of options: arrow keys move between them, as with radio buttons. */
+/** How the library is sorted: one quiet button naming the order, opening the orders to pick from. */
+function SortControl({ value, onChange }: { value: Sort; onChange: (s: Sort) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const name = t(SORTS.find(([id]) => id === value)![1]);
+  const close = () => {
+    setOpen(false);
+    box.current?.querySelector<HTMLElement>('.sort-open')?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      const items = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  return (
+    <span class="row-menu sort-menu" ref={box}>
+      <button type="button" class="sort-open" aria-haspopup="menu" aria-expanded={open} aria-label={t('Sort songs: {order}', { order: name })} onClick={() => (open ? close() : setOpen(true))}>
+        <span class="sort-label">{t('Sort')}</span>
+        <span>{name}</span>
+        <NavIcon page="chevron" />
+      </button>
+      {open && (
+        <span class="row-menu-pop" role="menu" aria-label={t('Sort songs')}>
+          {SORTS.map(([id, label, how]) => (
+            <button key={id} type="button" role="menuitemradio" aria-checked={value === id} onClick={() => {
+                onChange(id);
+                close();
+              }}>
+              <span class="sort-tick">{value === id && <NavIcon page="check" />}</span>
+              <span class="sort-item">
+                <span>{t(label)}</span>
+                <small>{t(how)}</small>
+              </span>
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** "Played today", "yesterday", or the date. */
+function playedWhen(at: number): string {
+  const day = (ms: number) => Math.floor((ms - new Date(ms).getTimezoneOffset() * 60_000) / 86_400_000);
+  const ago = day(Date.now()) - day(at);
+  if (ago <= 0) return t('Played today');
+  if (ago === 1) return t('Played yesterday');
+  return t('Played {date}', { date: new Date(at).toLocaleDateString(lang(), { day: 'numeric', month: 'short' }) });
+}
+
+/** The section played least cleanly, to loop next. Null when there is nothing to choose from. */
+function weakestSection(song: Song, stat: SongStat | undefined): number | null {
+  if (song.sections.length < 2) return null;
+  let weakest: number | null = null;
+  stat?.sections?.forEach((level, i) => {
+    if (level !== null && i < song.sections.length && (weakest === null || level < stat.sections![weakest]!)) weakest = i;
+  });
+  return weakest;
+}
+
+/** The song played last, to pick up where it was left: its groove, tempo, best run, and the section to work on. */
+function ContinueHero({ song, stat, onOpen }: { song: Listed; stat: SongStat; onOpen: (id: string, how?: SongOpen) => void }) {
+  const weakest = weakestSection(song.song, stat);
+  return (
+    <section class="lesson song-hero" aria-label={t('Continue')}>
+      <div class="hero-top">
+        <div class="hero-song">
+          <span class="eyebrow">{t('Continue')} · {playedWhen(stat.last)}</span>
+          <div class="hero-title">
+            <SongThumb bar={song.thumb} />
+            <div class="hero-name">
+              <h2>{song.song.title}</h2>
+              <p class="song-meta">
+                <span class="song-sig">{song.song.time.text}</span>
+                {tn('{n} bars', song.bars)} · {clock(song.seconds)} · {tn('{n} plays', stat.plays)}
+              </p>
+            </div>
+          </div>
+        </div>
+        <dl class="hero-figures">
+          <div class="figure">
+            <dt>{t('Tempo')}</dt>
+            <dd><strong class="figure-value">{Math.round(song.song.bpm)}</strong> <small>BPM</small></dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Best')}</dt>
+            <dd>
+              {hasBest(stat) ? (
+                <>
+                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong>
+                </>
+              ) : (
+                <small>{t('No full run yet')}</small>
+              )}
+            </dd>
+          </div>
+        </dl>
+        <div class="hero-actions">
+          <button type="button" class="primary" onClick={() => onOpen(song.id, { play: true })}>
+            <NavIcon page="play" /> {t('Play')}
+          </button>
+          {weakest !== null && (
+            <button type="button" onClick={() => onOpen(song.id, { section: weakest })}>
+              <NavIcon page="loop" /> {t('Loop {name}', { name: song.song.sections[weakest]!.name })}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** A row's less used actions, behind a button so the row keeps its room: a small menu that closes on Escape or a click elsewhere. */
+function RowMenu({ title, children }: { title: string; children: ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      box.current?.querySelector<HTMLElement>('.row-more')?.focus();
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  return (
+    <span class="row-menu" ref={box}>
+      <button type="button" class="row-more" aria-haspopup="menu" aria-expanded={open} aria-label={t('More for {title}', { title })} title={t('More')} onClick={() => setOpen(!open)}>
+        <NavIcon page="more" />
+      </button>
+      {open && (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: picking an item, by click or by Enter on its button, closes the menu.
+        <span class="row-menu-pop" role="menu" onClick={() => setOpen(false)}>
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One song in the library. The whole row opens it; its title is the button the keyboard reaches. */
+function SongRow({ song, stat, at, grip, onOpen, onNudge, onGrab }: {
+  song: Listed;
+  stat: SongStat | undefined;
+  at: number;
+  grip: boolean;
+  onOpen: (id: string, how?: SongOpen) => void;
+  onNudge: (e: KeyboardEvent, id: string, at: number) => void;
+  onGrab: (e: PointerEvent, id: string) => void;
+}) {
+  const spans = useMemo(() => sectionSpans(song.song), [song.song]);
+  const bpm = Math.round(song.song.bpm);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the click is a shortcut for the mouse; the keyboard opens the song with the title button inside.
+    <li
+      data-id={song.id}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer?.setData(SONG_DRAG, song.id);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+      }}
+      onClick={(e) => {
+        // Clicks on the row's own buttons do what those buttons do.
+        if (!(e.target as HTMLElement).closest('button, a, input')) onOpen(song.id);
+      }}
+    >
+      <span class="row-grip">
+        {grip && (
+          <button type="button" class="song-grip" aria-label={t('Move {title}', { title: song.song.title })} title={t('Drag to reorder, or use the arrow keys')} onPointerDown={(e) => onGrab(e, song.id)} onKeyDown={(e) => onNudge(e, song.id, at)}>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+          </button>
+        )}
+      </span>
+      <SongThumb bar={song.thumb} />
+      <span class="row-song">
+        <button type="button" class="song-pick" onClick={() => onOpen(song.id)}>
+          <strong>{song.song.title}</strong>
+        </button>
+        <span class="row-meta">
+          <span class="song-sig">{song.song.time.text}</span>
+          <span>{clock(song.seconds)}</span>
+          <span class="row-meta-bars">{tn('{n} bars', song.bars)}</span>
+          <span class="row-meta-bpm">{bpm} BPM</span>
+        </span>
+      </span>
+      <span class="row-strip"><SectionStrip song={song.song} spans={spans} /></span>
+      <span class="row-bpm"><strong>{bpm}</strong> <small>BPM</small></span>
+      <span class="row-best"><BestBadge stat={stat} /></span>
+      <span class="row-end">
+        <RowMenu title={song.song.title}>
+          <button type="button" role="menuitem" onClick={() => download(song)}>
+            <NavIcon page="download" /> {t('Export')}
+          </button>
+          <button type="button" role="menuitem" class="danger" onClick={() => confirm(t('Delete "{title}"?', { title: song.song.title })) && songs.remove(song.id)}>
+            <NavIcon page="trash" /> {t('Delete')}
+          </button>
+        </RowMenu>
+      </span>
+    </li>
+  );
+}
+
+/** The library as a rack: a row per song, in the order picked. In the person's own order a grip drags a row, or moves it with the arrow keys. */
+function SongList({ list, sort, onOpen }: { list: Listed[]; sort: Sort; onOpen: (id: string, how?: SongOpen) => void }) {
+  const { progress } = useStore();
   /** The song being dragged and the place it would land. */
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
   const host = useRef<HTMLUListElement>(null);
+  const ordered = sorted(list, sort, progress.songs);
   const shown = drag ? (() => {
-    const rest = list.filter((s) => s.id !== drag.id);
-    rest.splice(drag.to, 0, list.find((s) => s.id === drag.id)!);
+    const rest = ordered.filter((s) => s.id !== drag.id);
+    rest.splice(drag.to, 0, ordered.find((s) => s.id === drag.id)!);
     return rest;
-  })() : list;
+  })() : ordered;
+  const mine = sort === 'mine' && list.length > 1;
 
   /** Where a pointer at height `y` would drop the song: after every other row whose middle is above it. */
   const placeAt = (id: string, y: number) =>
@@ -156,34 +419,28 @@ function SongList({ list, onPicked }: { list: Listed[]; onPicked: (id: string) =
   };
 
   return (
-    <ul class={`song-list song-library-list${drag ? ' dragging' : ''}`} ref={host}>
-      {shown.map((s, at) => (
-        <li key={s.id} data-id={s.id} class={drag?.id === s.id ? 'lifted' : undefined}>
-          {list.length > 1 && (
-            <button type="button" class="song-grip" aria-label={t('Move {title}', { title: s.song.title })} title={t('Drag to reorder, or use the arrow keys')} onPointerDown={(e) => grab(e, s.id)} onKeyDown={(e) => nudge(e, s.id, at)}>
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
-            </button>
-          )}
-          <button type="button" class="song-pick" onClick={() => onPicked(s.id)}>
-            <strong>{s.song.title}</strong>
-            <span>{s.song.time.text} · {tempoText(s.song)} · {tn('{n} bars', s.bars)} · {tn('{n} sections', s.song.sections.length)}</span>
-          </button>
-          <span class="row-tools">
-            <button type="button" class="row-tool" aria-label={t('Export')} title={t('Export')} onClick={() => download(s)}>
-              <NavIcon page="download" />
-            </button>
-            <button type="button" class="row-tool danger" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirm(t('Delete "{title}"?', { title: s.song.title })) && songs.remove(s.id)}>
-              <NavIcon page="trash" />
-            </button>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div class={`rack${mine ? ' mine' : ''}`}>
+      <div class="rack-head" aria-hidden="true">
+        <span />
+        <span />
+        <span class="eyebrow">{t('Song')}</span>
+        <span class="eyebrow">{t('Sections')}</span>
+        <span class="eyebrow">{t('Tempo')}</span>
+        <span class="eyebrow">{t('Best')}</span>
+        <span />
+      </div>
+      <ul class={`song-list song-library-list song-rack${drag ? ' dragging' : ''}`} ref={host}>
+        {shown.map((s, at) => (
+          <SongRow key={s.id} song={s} stat={progress.songs?.[s.id]} at={at} grip={mine} onOpen={onOpen} onNudge={nudge} onGrab={grab} />
+        ))}
+      </ul>
+    </div>
   );
 }
 
-function Library({ onPicked }: { onPicked: (id: string) => void }) {
+function Library({ onOpen }: { onOpen: (id: string, how?: SongOpen) => void }) {
   const list = useSongs();
+  const { settings } = useStore();
   const [errors, setErrors] = useState<string[]>([]);
 
   const add = (source: string, name = t('This file'), converted: MidiWarning[] = []) => {
@@ -196,7 +453,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
         ...(hard.length ? [t('Some bars need more than two hands or a double pedal: {list}. The strokes no one could reach there do not count as misses.', { list: barList(hard) })] : []),
       ]);
       setErrors([]);
-      onPicked(r.id);
+      onOpen(r.id);
     } else setErrors([t('{name} cannot be used:', { name }), ...r.errors]);
   };
 
@@ -223,7 +480,7 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
     add(new TextDecoder().decode(bytes), file.name);
   };
 
-  /** A file dragged over the list: highlighted while it is over, opened when it is let go. */
+  /** A file dragged over the library: highlighted while it is over, opened when it is let go. */
   const [over, setOver] = useState(false);
   const holdsFile = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
   const drop = {
@@ -245,9 +502,9 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
   };
 
   /** The one way in: song files, MIDI and Guitar Pro all go through the same picker. */
-  const picker = (
+  const picker = (label: string) => (
     <label class="button" title={t('Song files, MIDI or Guitar Pro (.gp)')}>
-      {t('Import a song')}
+      {label}
       <input
         type="file"
         accept={ACCEPT}
@@ -261,43 +518,70 @@ function Library({ onPicked }: { onPicked: (id: string) => void }) {
     </label>
   );
 
+  const problems = errors.length > 0 && (
+    <div class="notice" role="alert">
+      <strong>{errors[0]}</strong>
+      <ul class="song-errors">
+        {errors.slice(1).map((e) => (
+          <li key={e}>{e}</li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  // No songs yet: the way to bring one in takes the whole module.
+  if (list.length === 0) {
+    return (
+      <section class={`lesson song-start${over ? ' dropping' : ''}`} aria-label={t('Your songs')} {...drop}>
+        <span class="eyebrow">{t('Songs')}</span>
+        <h2>{t('Bring a song to practise')}</h2>
+        <p class="song-start-lead">{t('Import a drum part and touchdrummer grades it bar by bar, like a lesson. Loop the bar that trips you up, then play the whole song at full tempo.')}</p>
+        <div class="song-drop">
+          <NavIcon page="upload" />
+          <p class="song-drop-lead">{t('Drop a song file here')}</p>
+          <p class="format-tags">
+            <span>MIDI .mid</span>
+            <span>Guitar Pro .gp</span>
+            <span>{t('Song JSON')}</span>
+          </p>
+          {picker(t('Import a song'))}
+          <p class="song-drop-formats">
+            <a href="https://github.com/pakleni/touchdrummer/blob/main/docs/song-format.md" target="_blank" rel="noreferrer">{t('How the song format works')}</a>
+          </p>
+        </div>
+        {problems}
+      </section>
+    );
+  }
+
   return (
     <section class={`lesson song-library${over ? ' dropping' : ''}`} aria-label={t('Your songs')} {...drop}>
       <div class="song-head">
         <h2>{t('Your songs')}</h2>
-        {list.length > 0 && picker}
+        <span class="song-count">{t('{n} of {max}', { n: list.length, max: MAX_SONGS })}</span>
+        <span class="song-head-end">
+          {list.length > 1 && <SortControl value={settings.songSort} onChange={(songSort) => store.settings({ songSort })} />}
+          {picker(t('Import'))}
+        </span>
       </div>
 
-      {list.length === 0 && (
-        <div class="song-drop">
-          <p class="song-drop-lead">{rich('Drop a song here, or {button}', { button: picker })}</p>
-          <p class="song-drop-formats">{t('Song files, MIDI or Guitar Pro (.gp)')}</p>
-        </div>
-      )}
+      {problems}
 
-      {errors.length > 0 && (
-        <div class="notice" role="alert">
-          <strong>{errors[0]}</strong>
-          <ul class="song-errors">
-            {errors.slice(1).map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {list.length > 0 && <SongList list={list} onPicked={onPicked} />}
-      <p class="song-hint">
-        {t('Songs are kept apart from your lesson progress: playing one never changes what you have mastered. They stay on this device unless you sign in, then they follow your account.')}
+      <SongList list={list} sort={list.length > 1 ? settings.songSort : 'mine'} onOpen={onOpen} />
+      <p class="song-foot">
+        <span>{t('Drop a MIDI, Guitar Pro or song file anywhere here to add it.')}</span>
+        <span title={t('Songs stay on this device unless you sign in, then they follow your account.')}>{t('Songs never change your lesson progress.')}</span>
       </p>
     </section>
   );
 }
 
-function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
+/** `onAdd` marks a song that isn't saved, the demo: it keeps no record, can't be renamed, and offers to be added. */
+function Player({ song, onClose, start, onAdd }: { song: Listed; onClose: () => void; start?: SongOpen; onAdd?: () => void }) {
   const midi = useMidi();
   const kit = kitsInUse(midi).length > 0;
-  const { settings } = useStore();
+  const { settings, progress } = useStore();
+  const stat = progress.songs?.[song.id];
   /** What to hit: the pad's name with a kit, its key on the keyboard without one. */
   const padName = (i: typeof settings.padRetry) => (kit ? tx(INSTRUMENT_NAMES[i]) : (keyFor(i) ?? tx(INSTRUMENT_NAMES[i])));
   const all = useMemo(() => playOrder(song.song), [song.id]);
@@ -306,8 +590,12 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   /** A bar's tempo in quarter notes a minute, scaled by the speed. */
   const tempoOf = (i: number) => ((bars[i]!.bpm ?? quarterBpm(song.song)) * speed) / 100;
   /** The bars to play, first and last, counted from 0 over the whole song with its repeats. */
-  const [range, setRange] = useState<[number, number]>([0, all.length - 1]);
-  const [loop, setLoop] = useState(false);
+  // Opened on one section, the player loops it; otherwise it starts on the whole song.
+  const [range, setRange] = useState<[number, number]>(() => {
+    const span = start?.section === undefined ? null : sectionSpans(song.song)[start.section];
+    return span && span[0] >= 0 ? span : [0, all.length - 1];
+  });
+  const [loop, setLoop] = useState(start?.section !== undefined);
   const [snap, setSnap] = useState<RunnerState | null>(null);
   const [done, setDone] = useState<Finished | null>(null);
   const [blocked, setBlocked] = useState(false);
@@ -316,8 +604,23 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   const endedAt = useRef(-Infinity);
   const head = useRef<HTMLDivElement>(null);
   const away = useScrolledPast(head);
-  /** The bars of the run in progress, if it is one that is graded. */
+  /** The bars of the run in progress, if it is one that is graded, and the tempo it started at. */
   const ran = useRef<Played[] | null>(null);
+  const ranAt = useRef(100);
+  /** Adds a graded run to the song's own record, with how each section it covered went. Nothing heard, nothing recorded. */
+  const recordRun = (summary: LessonSummary, order: Played[], tempoPct: number, full: boolean): boolean => {
+    if (summary.hits === 0 || onAdd) return false;
+    const was = store.get().progress.songs?.[song.id];
+    const sections: SongRun['sections'] = {};
+    order.forEach((p, k) => {
+      const s = (sections[p.section] ??= { plays: 0, clean: 0 });
+      s.plays += summary.barPlays[k] ?? 0;
+      s.clean += summary.barClean[k] ?? 0;
+    });
+    store.progress((p) => recordSongRun(p, song.id, { accuracy: summary.accuracy, seconds: summary.seconds, tempoPct, full, sections }));
+    const now = store.get().progress.songs?.[song.id];
+    return full && !!now && (now.best !== was?.best || now.bestAt !== was?.bestAt);
+  };
   const playhead = useRef<(bar: number, tick: number | null) => void>(null);
   const reveal = useRef<((bar: number) => void) | null>(null);
   const anchor = useRef(0);
@@ -334,7 +637,6 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   /** The bars each section takes, with all its repeats. */
   const spans = useMemo(() => song.song.sections.map((_, i) => [all.findIndex((p) => p.section === i), all.findLastIndex((p) => p.section === i)] as [number, number]), [all]);
   const whole = range[0] === 0 && range[1] === all.length - 1;
-  const picked = whole ? '' : String(spans.findIndex(([a, z]) => a === range[0] && z === range[1]));
 
   // Another selection or tempo is another run.
   useEffect(() => {
@@ -355,6 +657,9 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
     audio.setVolumes(s.clickVolume, s.drumVolume);
     const grade = { toleranceMs: toleranceAt(s.toleranceMs, quarters), ghostMax: s.ghostMax, accentMin: s.accentMin, mergeHats: s.mergeHats };
     const played = all.slice(from, to + 1);
+    // Kept as the run started, for its record.
+    const pct = speed;
+    const whole = from === 0 && to === all.length - 1;
     const r = new Runner({
       bpm: quarters,
       clicks: clicksOf,
@@ -377,9 +682,12 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
       setSnap(r.state);
       if (demo) return;
       recordPracticeTime(summary.seconds);
-      setDone({ summary, order: played });
+      // Only the whole song played through once can set its best; a loop goes round more than once.
+      const newBest = recordRun(summary, played, pct, whole && summary.barPlays.every((n) => n === 1));
+      setDone({ summary, order: played, newBest });
     };
     ran.current = demo ? null : played;
+    ranAt.current = pct;
     setDone(null);
     setSnap(r.state);
     reveal.current?.(from);
@@ -396,7 +704,10 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
     // Stopping early still counts what was played; listening first does not.
     if (played) recordPracticeTime(seconds);
     // The results are everything judged so far, over every pass.
-    if (ran.current && summary.barPlays.some((n) => n > 0)) setDone({ summary, order: ran.current });
+    if (ran.current && summary.barPlays.some((n) => n > 0)) {
+      recordRun(summary, ran.current, ranAt.current, false);
+      setDone({ summary, order: ran.current });
+    }
   };
 
   // When a run ends for good, the results are at the bottom: scroll to them. A loop carries straight on instead.
@@ -409,6 +720,10 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
 
   const act = useRef({ begin, stop });
   act.current = { begin, stop };
+  // Opened with Play, the song starts at once; the click that opened it lets the sound start.
+  useEffect(() => {
+    if (start?.play) void act.current.begin(false);
+  }, []);
 
   // The drums start it, as on the Practice page: the pad for listening listens, the next and retry pads start.
   useEffect(
@@ -451,6 +766,9 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
     };
   }, [running]);
 
+  /** Back to the whole song. Loop stays as it was set. */
+  const clear = () => setRange([0, all.length - 1]);
+
   const pick = (bar: number, extend: boolean) => {
     // Clicking the one bar that is already picked puts the whole song back.
     if (!extend && !whole && from === to && bar === from) return setRange([0, all.length - 1]);
@@ -468,49 +786,98 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
 
   return (
     <section class="lesson song-player" aria-label={song.song.title}>
-      <div class="song-head">
-        <div class="song-title" ref={head}>
-          <BackButton onClick={onClose} />
-          {running ? <h2>{song.song.title}</h2> : <TitleField id="song-name" label={t('Song name')} value={song.song.title} max={80} onRename={(name) => songs.rename(song.id, name)} />}
+      <div class="player-head">
+        <div class="player-title" ref={head}>
+          <div class="player-eyebrow">
+            <BackButton onClick={onClose} />
+            <span class="eyebrow">{t('Song')}{stat ? ` · ${playedWhen(stat.last)}` : ''}</span>
+          </div>
+          {running || onAdd ? <h2>{song.song.title}</h2> : <TitleField id="song-name" label={t('Song name')} value={song.song.title} max={80} onRename={(name) => songs.rename(song.id, name)} />}
+          <p class="song-meta">
+            <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
+            {tn('{n} bars', all.length)} · {t('{time} at this tempo', { time: clock(duration(song.song, speed)) })} · {t('written at {bpm}', { bpm: tempoText(song.song) })}
+          </p>
+          {onAdd && !running && (
+            <p class="player-demo">
+              <span class="muted">{t('A demo groove: it is not in your songs.')}</span>
+              <button type="button" onClick={onAdd}>{t('Add to my songs')}</button>
+            </p>
+          )}
         </div>
-        <p class="song-meta">
-          <span class="song-sig" title={t('Time signature')}>{song.song.time.text}</span>
-          {tn('{n} bars', all.length)}
-        </p>
       </div>
 
-      {/* A song of one part has nothing to pick between: that part is the whole song. */}
-      {(song.song.sections.length > 1 || picked === '-1') && (
-        <div class="song-parts" role="group" aria-label={t('Part of the song')}>
-          <button type="button" class="chip" aria-pressed={whole} disabled={running} onClick={() => setRange([0, all.length - 1])}>{t('Whole song')}</button>
-          {song.song.sections.map((s, i) => (
-            <button key={i} type="button" class="chip" aria-pressed={picked === String(i)} disabled={running} onClick={() => setRange(picked === String(i) ? [0, all.length - 1] : spans[i]!)}>
-              {s.name}
-              {s.repeat > 1 && <small>×{s.repeat}</small>}
-            </button>
-          ))}
-          {picked === '-1' && <span class="chip" aria-pressed="true">{from === to ? t('Bar {n}', { n: from + 1 }) : t('Bars {a}–{b}', { a: from + 1, b: to + 1 })}</span>}
-        </div>
+      {stat && stat.plays > 0 && (
+        <dl class="player-stats">
+          <div class="figure">
+            <dt>{t('Best')}</dt>
+            <dd>
+              {hasBest(stat) ? (
+                <>
+                  <strong class="figure-value">{Math.round(stat.best * 100)}%</strong>
+                </>
+              ) : (
+                <small>{t('No full run yet')}</small>
+              )}
+            </dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Last')}</dt>
+            <dd><strong class="figure-value">{stat.lastAcc === undefined ? '–' : `${Math.round(stat.lastAcc * 100)}%`}</strong></dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Plays')}</dt>
+            <dd><strong class="figure-value">{stat.plays}</strong></dd>
+          </div>
+          <div class="figure">
+            <dt>{t('Time practised')}</dt>
+            <dd><strong class="figure-value">{Math.round((stat.seconds ?? 0) / 60)}</strong> <small>{t('min')}</small></dd>
+          </div>
+          {(stat.runs?.length ?? 0) > 0 && (
+            <div class="figure player-runs">
+              <dt>
+                <span>{tn('Last {n} runs', stat.runs!.length)}</span>
+                <span class="player-goal">{t('dashed line: {pct}%', { pct: 95 })}</span>
+              </dt>
+              <dd><Sparkline values={stat.runs!} label={tn('Last {n} runs', stat.runs!.length)} goal={95} width={560} /></dd>
+            </div>
+          )}
+        </dl>
       )}
 
       <div class="song-strip">
         {away && <StripLead title={song.song.title} onBack={onClose} />}
         <div class="song-group">
-          <span class="song-label">{t('Bars')}</span>
-          <NumberField id="first-bar" label={t('First bar')} value={from + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([n - 1, Math.max(to, n - 1)])} />
-          <span class="song-label">{t('to')}</span>
-          <NumberField id="last-bar" label={t('Last bar')} value={to + 1} min={1} max={all.length} disabled={running} onChange={(n) => setRange([Math.min(from, n - 1), n - 1])} />
+          <RangePicker
+            song={song.song}
+            spans={spans}
+            range={range}
+            total={all.length}
+            levels={stat?.sections}
+            disabled={running}
+            onRange={setRange}
+            onWhole={clear}
+          />
         </div>
-        <div class="song-group">
-          <span class="song-label">{t('Tempo')}</span>
-          <Step label={t('Tempo')} value={speed} min={MIN_SPEED} max={MAX_SPEED} step={5} disabled={running} onChange={setSpeed} />
-          <span class="song-count" title={countedIn(song.song.time.den)}>% · {tempoText(song.song, speed)}</span>
+        <div class="song-group strip-tempo">
+          <span class="stepper song-tempo" role="group" aria-label={t('Tempo')} title={countedIn(song.song.time.den)}>
+            <button type="button" disabled={running || speed <= MIN_SPEED} onClick={() => setSpeed(Math.max(MIN_SPEED, speed - 5))} aria-label={t('Slower')}>−</button>
+            <output aria-live="polite">
+              <span>{tempoText(song.song, speed)}</span>
+              {/* The widest this song's tempo can read, unseen, so the box never changes width and − and + stay put. */}
+              <span class="tempo-sizer" aria-hidden="true">{tempoText(song.song, MAX_SPEED)}</span>
+            </output>
+            <button type="button" disabled={running || speed >= MAX_SPEED} onClick={() => setSpeed(Math.min(MAX_SPEED, speed + 5))} aria-label={t('Faster')}>+</button>
+            {/* Always there beside − and +, so nothing moves; it does nothing until the tempo has been changed. */}
+            <button type="button" class="tempo-reset" disabled={running || speed === 100} onClick={() => setSpeed(100)} aria-label={t('Back to the written tempo, {bpm}', { bpm: tempoText(song.song) })} title={t('Back to the written tempo, {bpm}', { bpm: tempoText(song.song) })}>
+              <NavIcon page="reset" />
+            </button>
+          </span>
         </div>
         <button type="button" class="song-loop" aria-pressed={loop} onClick={() => {
             setLoop(!loop);
             if (runner.current) runner.current.loop = !loop;
           }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4" /></svg>
+          <NavIcon page="loop" />
           {t('Loop')}
         </button>
       </div>
@@ -569,29 +936,159 @@ function Player({ song, onClose }: { song: Listed; onClose: () => void }) {
   );
 }
 
+/**
+ * Which bars to play: a button naming what is picked, that opens the song's sections to pick from, with the whole song
+ * first and From/To fields last for an exact range. Picking bars never changes Loop; a range can also be clicked on the staff.
+ */
+function RangePicker({ song, spans, range, total, levels, disabled, onRange, onWhole }: {
+  song: Song;
+  spans: [number, number][];
+  range: [number, number];
+  total: number;
+  levels?: (number | null)[];
+  disabled: boolean;
+  onRange: (range: [number, number], section?: number) => void;
+  onWhole: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [from, to] = range;
+  const whole = from === 0 && to === total - 1;
+  const section = whole ? -1 : spans.findIndex(([a, z]) => a === from && z === to);
+  const bars = (a: number, z: number) => (a === z ? t('Bar {n}', { n: a + 1 }) : t('Bars {a}–{b}', { a: a + 1, b: z + 1 }));
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) box.current?.querySelector<HTMLElement>('.range-open')?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLElement>('[aria-checked="true"], .range-list button')?.focus();
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close(false);
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), close());
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  const pick = (fn: () => void) => () => {
+    fn();
+    close();
+  };
+  // A part named by its own bars, as imports often are, is named once.
+  const named = (i: number) => song.sections[i]!.name !== bars(spans[i]![0], spans[i]![1]);
+  /** A bar number typed in: digits only, kept within the song when it is left or Enter is pressed, and stepped with the arrow keys. */
+  const field = (id: string, label: string, value: number, change: (n: number) => void) => {
+    const set = (n: number) => change(Math.max(0, Math.min(total - 1, n - 1)));
+    return (
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={value + 1}
+        aria-label={label}
+        onInput={(e) => {
+          const el = e.currentTarget;
+          const digits = el.value.replace(/\D/g, '');
+          if (digits !== el.value) el.value = digits;
+        }}
+        onChange={(e) => {
+          const n = Number(e.currentTarget.value);
+          if (e.currentTarget.value && n > 0) set(n);
+          else e.currentTarget.value = String(value + 1);
+        }}
+        onKeyDown={(e) => {
+          const by = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+          if (by) {
+            e.preventDefault();
+            set(value + 1 + by);
+          } else if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+    );
+  };
+  return (
+    <div class="range" ref={box}>
+      <button type="button" class="range-open" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
+        <strong>{whole ? t('Whole song') : section >= 0 && named(section) ? song.sections[section]!.name : bars(from, to)}</strong>
+        <small>{!whole && section >= 0 && named(section) ? bars(from, to) : ''}</small>
+        <NavIcon page="chevron" />
+      </button>
+      {open && (
+        <div class="range-pop" role="dialog" aria-label={t('Bars')}>
+          <div class="range-list" role="radiogroup" aria-label={t('Part of the song')}>
+              <button type="button" role="radio" aria-checked={whole} onClick={pick(onWhole)}>
+                <span class="range-name">{t('Whole song')}</span>
+                <span class="range-bars" />
+              </button>
+            {song.sections.map((s, i) => {
+              const [a, z] = spans[i]!;
+              if (a < 0) return null;
+              const level = levels?.[i] ?? null;
+              return (
+                  <button key={i} type="button" role="radio" aria-checked={section === i} onClick={pick(() => onRange([a, z], i))}>
+                    <span class="range-name">
+                      {s.name}
+                    </span>
+                    <span class="range-bars">{named(i) ? bars(a, z) : ''}</span>
+                    {level !== null && <strong class={`range-level ${scoreTone(level)}`}>{Math.round(level * 100)}%</strong>}
+                  </button>
+                  );
+            })}
+          </div>
+          <div class="range-exact">
+            <label for="range-from">{t('Bars')}</label>
+            {field('range-from', t('First bar'), from, (n) => onRange([n, Math.max(to, n)]))}
+            <span>{t('to')}</span>
+            {field('range-to', t('Last bar'), to, (n) => onRange([Math.min(from, n), n]))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Score({ done, song }: { done: Finished; song: Listed }) {
   const { summary, order } = done;
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
   const clean = sum(summary.barClean);
   const total = sum(summary.barPlays);
-  const offset = summary.meanOffset;
   const rows = song.song.sections.flatMap((s, i) => {
     const idx = order.flatMap((p, k) => (p.section === i ? [k] : []));
     const played = sum(idx.map((k) => summary.barPlays[k]!));
     return played ? [{ name: s.name, clean: sum(idx.map((k) => summary.barClean[k]!)), total: played }] : [];
   });
   return (
-    <div class="song-score" aria-live="polite">
-      <p class="song-total">
-        {rich('{pct} accurate · {clean} of {total} bars clean', { pct: <strong>{Math.round(summary.accuracy * 100)}%</strong>, clean, total })}
-        {offset !== null && Math.abs(offset) >= 3 ? ` · ${t(offset > 0 ? '{ms} ms late on average' : '{ms} ms early on average', { ms: Math.round(Math.abs(offset)) })}` : ''}
-      </p>
+    <div class="results song-results" aria-live="polite">
+      <div class="results-head">
+        <div>
+          <span class="big-number">{Math.round(summary.accuracy * 100)}%</span>
+          <span class="muted"> {t('accurate')}</span>
+        </div>
+        <ul class="facts">
+          <li>
+            <strong>{clean} / {total}</strong>
+            <span>{t('clean bars')}</span>
+          </li>
+          <li>
+            <strong>{summary.meanOffset === null ? '–' : describeOffset(summary.meanOffset)}</strong>
+            <span>{t('on average')}</span>
+          </li>
+          {done.newBest && (
+            <li class="new-best">
+              <strong>{t('New best')}</strong>
+            </li>
+          )}
+        </ul>
+      </div>
       {rows.length > 1 && (
-        <ul>
+        <ul class="elements">
           {rows.map((r) => (
-            <li key={r.name}>
+            <li key={r.name} class={r.clean / r.total >= 0.8 ? 'good' : 'weak'}>
               <span>{r.name}</span>
-              <span>{r.clean} / {r.total}</span>
+              <strong>{r.clean} / {r.total}</strong>
             </li>
           ))}
         </ul>
@@ -600,30 +1097,131 @@ function Score({ done, song }: { done: Finished; song: Listed }) {
   );
 }
 
+
+/** The demo groove, to try before importing a song: play it straight away, or keep it in the library. */
+function DemoCard({ onPlay, onAdd }: { onPlay: () => void; onAdd: () => void }) {
+  const demo = useMemo(demoSong, []);
+  const spans = useMemo(() => (demo ? sectionSpans(demo.song) : []), [demo]);
+  if (!demo) return null;
+  const pads = new Set(demo.song.sections.flatMap((s) => s.bars.flatMap((b) => b.notes.map((n) => n.inst)))).size;
+  return (
+    <section class="lesson demo-card" aria-label={t('Try a demo groove')}>
+      <span class="eyebrow">{t('Try a demo groove')}</span>
+      <SongThumb bar={demo.thumb} big />
+      <div class="demo-name">
+        <h3>{demo.song.title}</h3>
+        <p class="song-meta">
+          <span class="song-sig">{demo.song.time.text}</span>
+          {tn('{n} bars', demo.bars)} · {clock(demo.seconds)} · {t('made in touchdrummer')}
+        </p>
+      </div>
+      <SectionStrip song={demo.song} spans={spans} />
+      <dl class="demo-figures">
+        <div class="figure">
+          <dt>{t('Tempo')}</dt>
+          <dd><strong class="figure-value">{demo.song.bpm}</strong> <small>BPM</small></dd>
+        </div>
+        <div class="figure">
+          <dt>{t('Pads')}</dt>
+          <dd><strong class="figure-value">{pads}</strong></dd>
+        </div>
+        <div class="figure">
+          <dt>{t('Length')}</dt>
+          <dd><strong class="figure-value">{clock(demo.seconds)}</strong></dd>
+        </div>
+      </dl>
+      <div class="demo-actions">
+        <button type="button" class="primary" onClick={onPlay}>
+          <NavIcon page="play" /> {t('Play the demo')}
+        </button>
+        <button type="button" onClick={onAdd}>{t('Add to my songs')}</button>
+      </div>
+    </section>
+  );
+}
+
+/** What the songs page is for, in three steps, for someone who hasn't brought a song yet. */
+function SongSteps() {
+  const steps: [Key, Key, Key][] = [
+    ['Import', 'Bring your own part', 'MIDI and Guitar Pro drum tracks are turned into a song with sections.'],
+    ['Loop the hard bar', 'Practise one section', 'Pick a section or a bar, slow it down, and loop it until it is clean.'],
+    ['Play the set', 'Put songs in order', 'A setlist plays songs back to back, each with its own count-in.'],
+  ];
+  return (
+    <ol class="song-steps">
+      {steps.map(([label, title, line], i) => (
+        <li key={label}>
+          <span class="song-step-no" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+          <span class="song-step-text">
+            <span class="eyebrow">{t(label)}</span>
+            <strong>{t(title)}</strong>
+            <span>{t(line)}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function Songs() {
   const list = useSongs();
   const lists = useSetlists();
-  /** A song or a setlist, shown in place of the lists until the way back is taken. */
-  const [picked, setPicked] = useState<{ song: string } | { setlist: string } | null>(null);
+  const { progress } = useStore();
+  /** A song or a setlist, shown in place of the lists until the way back is taken, and how it was opened. */
+  const [picked, setPicked] = useState<{ song: string; how?: SongOpen } | { setlist: string; play?: boolean } | { demo: true; play?: boolean } | null>(null);
+  const demo = useMemo(() => (picked && 'demo' in picked ? demoSong() : null), [picked]);
+  /** Keeps the demo in the library and opens it there, as the person's own song. */
+  const addDemo = () => {
+    const r = songs.add(DEMO_TEXT);
+    if (r.ok) setPicked({ song: r.id });
+    else toast(t('{name} cannot be used:', { name: t('Try a demo groove') }), r.errors);
+  };
   const song = picked && 'song' in picked ? (list.find((s) => s.id === picked.song) ?? null) : null;
   const setlist = picked && 'setlist' in picked ? (lists.find((s) => s.id === picked.setlist) ?? null) : null;
+  // The song played last, to carry on with. None until a song has been played.
+  const recent = list.reduce<Listed | null>((best, s) => ((progress.songs?.[s.id]?.last ?? 0) > (best ? (progress.songs?.[best.id]?.last ?? 0) : 0) ? s : best), null);
+  const recentStat = recent ? progress.songs?.[recent.id] : undefined;
   // The player takes the page, so a pick from far down the lists starts at its top.
   useEffect(() => {
     if (!picked) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, [picked]);
+  const openSong = (id: string, how?: SongOpen) => setPicked({ song: id, how });
   return (
     <div class="practice songs">
       {song ? (
-        <Player key={song.id} song={song} onClose={() => setPicked(null)} />
+        <Player key={song.id} song={song} start={'how' in picked! ? picked.how : undefined} onClose={() => setPicked(null)} />
+      ) : demo ? (
+        <Player key={demo.id} song={demo} start={{ play: 'play' in picked! && picked.play }} onClose={() => setPicked(null)} onAdd={addDemo} />
       ) : setlist ? (
-        <SetlistPlayer key={setlist.id} setlist={setlist} onClose={() => setPicked(null)} />
+        <SetlistPlayer key={setlist.id} setlist={setlist} start={'play' in picked! ? picked.play : false} onClose={() => setPicked(null)} />
       ) : (
-        <>
-          <Library onPicked={(id) => setPicked({ song: id })} />
-          <Setlists picked={null} onPicked={(id) => setPicked({ setlist: id })} />
-        </>
+        <div class="songs-page">
+          {recent && recentStat && <ContinueHero song={recent} stat={recentStat} onOpen={openSong} />}
+          {list.length === 0 ? (
+            <>
+              <div class="songs-start">
+                <Library onOpen={openSong} />
+                <DemoCard onPlay={() => setPicked({ demo: true, play: true })} onAdd={addDemo} />
+              </div>
+              <SongSteps />
+              <section class="lesson setlists-empty" aria-label={t('Setlists')}>
+                <span>
+                  <h2>{t('Setlists')}</h2>
+                  <p>{t('Once you have two songs, line them up here for a run-through.')}</p>
+                </span>
+                <button type="button" disabled>{t('New setlist')}</button>
+              </section>
+              <p class="songs-note">{t('Songs stay on this device unless you sign in. They never change your lesson progress.')}</p>
+            </>
+          ) : (
+            <div class="songs-columns">
+              <Library onOpen={openSong} />
+              <Setlists onOpen={(id, play) => setPicked({ setlist: id, play })} />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

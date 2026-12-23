@@ -32,6 +32,8 @@ export interface SavedSetlist {
   id: string;
   name: string;
   songs: string[];
+  /** What happens after the last song: stop (the default), or start the set again. */
+  end?: 'stop' | 'loop';
 }
 
 export const MAX_SETLISTS = 20;
@@ -50,11 +52,12 @@ export const isSavedSetlist = (s: unknown): s is SavedSetlist =>
   (s as SavedSetlist).name.length <= MAX_SETLIST_NAME &&
   Array.isArray((s as SavedSetlist).songs) &&
   (s as SavedSetlist).songs.length <= MAX_SETLIST_SONGS &&
-  (s as SavedSetlist).songs.every(isId);
+  (s as SavedSetlist).songs.every(isId) &&
+  ((s as SavedSetlist).end === undefined || (s as SavedSetlist).end === 'stop' || (s as SavedSetlist).end === 'loop');
 
 /** The setlists that are valid, up to the count, with nothing but their own fields. */
 export const fitSetlists = (list: readonly unknown[]): SavedSetlist[] =>
-  list.filter(isSavedSetlist).slice(0, MAX_SETLISTS).map(({ id, name, songs }) => ({ id, name, songs: [...songs] }));
+  list.filter(isSavedSetlist).slice(0, MAX_SETLISTS).map(({ id, name, songs, end }) => ({ id, name, songs: [...songs], ...(end === 'loop' ? { end } : {}) }));
 
 export interface Payload {
   settings: Record<string, unknown>;
@@ -89,7 +92,7 @@ export function canonical(value: unknown): string {
 }
 
 /** Whether nothing has been practised here yet. */
-export const isBlank = (p: Progress, songs: readonly unknown[] = []): boolean => songs.length === 0 && p.lessons === 0 && p.history.length === 0 && Object.keys(p.days).length === 0 && Object.keys(p.elements).length === 0 && Object.keys(p.rudiments ?? {}).length === 0;
+export const isBlank = (p: Progress, songs: readonly unknown[] = []): boolean => songs.length === 0 && p.lessons === 0 && p.history.length === 0 && Object.keys(p.days).length === 0 && Object.keys(p.elements).length === 0 && Object.keys(p.rudiments ?? {}).length === 0 && Object.keys(p.songs ?? {}).length === 0;
 
 export interface Meta {
   version: number;

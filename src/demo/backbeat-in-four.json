@@ -1,0 +1,22 @@
+{
+  "format": "touchdrummer-song",
+  "version": 2,
+  "title": "Backbeat in four",
+  "bpm": 96,
+  "time": "4/4",
+  "sections": [
+    {
+      "name": "Groove",
+      "repeat": 7,
+      "bars": [
+        { "hihat": "x-x-x-x-x-x-x-x-", "snare": "----x-------x---", "kick": "x-------x-x-----" }
+      ]
+    },
+    {
+      "name": "Fill",
+      "bars": [
+        { "hihat": "x-x-x-x---------", "snare": "----x---xxxxXxXx", "kick": "x-------x-------" }
+      ]
+    }
+  ]
+}

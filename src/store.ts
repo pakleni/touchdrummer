@@ -34,6 +34,8 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   /** A language code, or 'auto' to follow the browser. */
   language: string;
+  /** How the song library is ordered: by when last played, title, tempo, best run, or the person's own order. */
+  songSort: 'recent' | 'title' | 'tempo' | 'best' | 'mine';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -57,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   debounceMs: 15,
   theme: 'system',
   language: 'auto',
+  songSort: 'recent',
 };
 
 export interface State {

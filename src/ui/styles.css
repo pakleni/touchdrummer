@@ -701,7 +701,293 @@ button.acct-chip:hover:not(:disabled) { background: var(--raised); border-color:
   .brand-word { display: none; }
 }
 
-/* Songs (demo) */
+/* Songs: a library of the person's own songs, each played like a lesson but kept apart from lesson progress. */
+/* A song's groove as a step grid, a row for each pad in its kit colour. */
+.song-thumb { flex: none; display: inline-block; width: 4.25rem; height: 2.6rem; padding: 4px; border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--raised); }
+.song-thumb.big { width: 100%; height: 5.5rem; padding: 8px; }
+.song-thumb svg { display: block; width: 100%; height: 100%; }
+.thumb-rest { fill: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* A song's parts side by side, each as wide as its bars, in a library row. */
+.strip.mini { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.strip-bars { display: flex; gap: 3px; height: 5px; }
+.strip-names { overflow: hidden; color: var(--muted); font-size: 0.75rem; white-space: nowrap; text-overflow: ellipsis; }
+.strip-bars i { display: block; min-width: 4px; height: 100%; flex-basis: 0; border-radius: 2px; background: var(--axis); }
+.strip.mini.dense .strip-bars { gap: 0; overflow: hidden; border-radius: 2px; }
+.strip.mini.dense .strip-bars i { min-width: 0; border-radius: 0; box-shadow: inset -1px 0 var(--surface); }
+/* A song's best run: a hollow ring before it has one, a dot after, teal once mastered; then the score and its tempo. */
+.best-badge { display: inline-flex; align-items: center; gap: 0.5rem; }
+.best-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.best-dot[data-state='none'] { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.best-dot[data-state='mastered'] { background: var(--t-mastered); }
+.best-text { display: flex; flex-direction: column; line-height: 1.15; }
+.best-text strong { font-size: 1rem; font-weight: 760; font-variant-numeric: tabular-nums; }
+.best-text strong.good { color: var(--good); }
+.best-text strong.off { color: var(--off); }
+.best-text strong.miss { color: var(--miss); }
+.best-text small { color: var(--muted); font-size: 0.75rem; }
+/* The songs page: the song to carry on with across the top, then the library and the setlists side by side when there is room. */
+.songs-page { display: flex; flex-direction: column; gap: 1.1rem; container-type: inline-size; }
+.songs-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@container (min-width: 880px) { .songs-columns { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.song-hero { display: flex; flex-direction: column; gap: 1rem; container-type: inline-size; }
+.hero-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: stretch; gap: 1rem 0; }
+.hero-song { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; padding-inline-end: 1.5rem; }
+.hero-title { display: flex; align-items: center; gap: 0.9rem; min-width: 0; }
+.hero-title .song-thumb { width: 7.5rem; height: 3.9rem; }
+.hero-name { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.hero-name h2 { margin: 0; font-size: 2rem; font-weight: 760; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1.05; overflow-wrap: anywhere; }
+.hero-figures { display: flex; margin: 0; }
+.figure dd small { color: var(--muted); font-size: 0.72rem; font-weight: 600; }
+.hero-actions { display: flex; flex-direction: column; justify-content: center; gap: 0.5rem; padding-inline-start: 1.5rem; border-inline-start: 1px solid var(--border); }
+.hero-actions button, .setlists-head button, .setlist-card-actions button:not(.row-tool) { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; }
+:is(.hero-actions, .setlists-head, .setlist-card-actions) .nav-icon { width: 0.95rem; height: 0.95rem; }
+@container (max-width: 700px) {
+  .hero-top { grid-template-columns: minmax(0, 1fr); }
+  .hero-song { padding-inline-end: 0; }
+  .hero-figures .figure:first-child { padding-inline-start: 0; border-inline-start: 0; }
+  .hero-actions { flex-direction: row; flex-wrap: wrap; padding-inline-start: 0; border-inline-start: 0; }
+  .hero-actions button { flex: 1 1 9rem; }
+  .hero-name h2 { font-size: 1.55rem; }
+  .hero-title .song-thumb { width: 5.5rem; height: 3.2rem; }
+}
+/* The song player: the name and tempo, the parts as the loop picker, how the song has gone, then the staff. */
+.player-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1rem 1.5rem; margin-bottom: 1rem; }
+.player-title { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.player-eyebrow { display: flex; align-items: center; gap: 0.65rem; }
+.player-title h2, .player-title .title-edit { margin: 0; max-width: 100%; font-size: 2rem; font-weight: 760; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1.1; }
+.player-title .title-edit { margin-inline-start: -0.45rem; }
+.player-tempo { align-items: center; }
+.player-tempo-pct { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.player-tempo-pct strong { color: var(--ink); }
+.player-stats { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 1rem; margin: 0.2rem 0 0.75rem; padding: 0.9rem 0; border-block: 1px solid var(--gridline); }
+.player-stats .figure:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.player-runs { flex: 1 1 15rem; }
+.player-runs dt { display: flex; justify-content: space-between; gap: 1rem; }
+.player-goal { color: var(--muted); font-size: 0.75rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.player-runs dd { display: block; }
+.song-results { padding-top: 1rem; margin-top: 0.75rem; border-top: 1px solid var(--gridline); }
+.facts li.new-best strong { color: var(--good); }
+@container (max-width: 700px) {
+  .player-head { grid-template-columns: minmax(0, 1fr); }
+  .player-tempo { flex-direction: row; justify-content: space-between; padding: 0.75rem 0 0; border-inline-start: 0; border-top: 1px solid var(--border); }
+  .player-title h2, .player-title .title-edit { font-size: 1.55rem; }
+  /* Two figures to a row, and the runs across the whole width under them. */
+  .player-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-stats .figure:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
+  .player-runs { grid-column: 1 / -1; padding-inline-start: 0; border-inline-start: 0; }
+  .player-runs .tick { display: none; }
+}
+.song-player { container-type: inline-size; }
+/* The setlist tracker: the songs as a table, with the count-ins between them and the song a run starts from marked. */
+.setlist-head { grid-template-columns: minmax(0, 1fr) auto; }
+/* The set's length, alone in the corner: a readout, not a figure in a row of them. */
+.setlist-total { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; }
+.setlist-total strong { font-size: 2.4rem; font-weight: 780; font-stretch: 75%; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+/* Ruled off from the title above, as the song page's figures are. */
+.set-table { margin: 0.2rem 0 0.75rem; padding-top: 0.9rem; border-top: 1px solid var(--gridline); container-type: inline-size; }
+/* Every column but the song's has a set width, so the heads and the rows, which are separate grids, line up exactly. */
+.set-row { display: grid; grid-template-columns: 1rem 1.6rem minmax(0, 1fr) 3rem 3rem 3.5rem 4.5rem 2rem; align-items: center; column-gap: 0.9rem; }
+.set-heads { padding: 0 0.6rem 0.45rem calc(0.6rem + 3px); border-bottom: 1px solid var(--gridline); }
+.set-songs { list-style: none; margin: 0; padding: 0; }
+li.set-row { padding: 0.6rem; border-bottom: 1px solid var(--gridline); border-inline-start: 3px solid transparent; }
+/* The song a run starts from: an ink edge on a faint tint, not orange, which is kept for Start. */
+li.set-row[aria-current='true'] { border-inline-start-color: var(--ink); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.set-step { color: var(--muted); font-size: 1.05rem; font-weight: 760; font-stretch: 75%; font-variant-numeric: tabular-nums; }
+.set-song { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.set-song .song-pick, .set-song .song-pick:hover:not(:disabled) { padding: 0; }
+.set-song .song-pick:disabled { opacity: 1; cursor: default; }
+.set-song .song-pick strong { display: block; overflow: hidden; font-size: 0.98rem; white-space: nowrap; text-overflow: ellipsis; }
+/* The figures are plain and right-aligned under right-aligned heads: the song's title is the loudest thing in a row. */
+.set-num { text-align: end; font-variant-numeric: tabular-nums; }
+.set-figure { font-weight: 600; }
+.set-sig { color: var(--muted); font-weight: 600; }
+.set-best { justify-self: end; }
+.set-grip { display: flex; }
+.set-tools { display: flex; justify-content: flex-end; gap: 2px; }
+.set-tools .row-tool { width: 2rem; height: 2rem; }
+.set-tools .nav-icon { width: 1rem; height: 1rem; }
+.set-add { justify-self: end; white-space: nowrap; }
+/* What is up and what comes next, at the start of the strip; tempo and Loop sit at its end. */
+.set-now { display: flex; flex-direction: column; min-width: 0; flex: 1 1 12rem; }
+.set-now strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.set-now small { overflow: hidden; color: var(--muted); font-size: 0.8rem; white-space: nowrap; text-overflow: ellipsis; }
+.set-results { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--gridline); }
+.set-results li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto 4.5rem; align-items: baseline; column-gap: 0.9rem; padding: 0.45rem 0; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+.set-results-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.set-results strong.good { color: var(--good); }
+.set-results strong.off { color: var(--off); }
+.set-results strong.miss { color: var(--miss); }
+.set-results li > span:last-child { text-align: end; }
+@container (max-width: 700px) {
+  .set-row { grid-template-columns: 1rem 1.4rem minmax(0, 1fr) auto 2rem; column-gap: 0.6rem; }
+  .set-row > :nth-child(4), .set-row > :nth-child(5), .set-row > :nth-child(6), .set-heads > :nth-child(-n + 7), .set-row .best-text small { display: none; }
+  .set-heads { grid-template-columns: 1fr; }
+  .set-song .song-pick strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+}
+@container (max-width: 700px) {
+  .setlist-head { grid-template-columns: minmax(0, 1fr); }
+  .setlist-total { align-items: flex-start; }
+}
+/* The songs page before there are songs: the way to bring one in, a demo groove to try, and what the page is for. */
+.songs-start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: stretch; }
+@container (min-width: 880px) { .songs-start { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); } }
+.song-start { display: flex; flex-direction: column; gap: 0.55rem; }
+.song-start h2 { margin: 0; font-size: 2rem; font-weight: 760; font-stretch: 88%; letter-spacing: -0.035em; line-height: 1.1; }
+.song-start-lead { max-width: 40rem; margin: 0 0 0.5rem; color: var(--muted); }
+.song-start .song-drop { flex: 1; justify-content: center; gap: 0.7rem; padding: 2rem 1rem; border-color: var(--border-strong); }
+.song-start .song-drop > .nav-icon { width: 2rem; height: 2rem; color: var(--muted); }
+.song-start .song-drop-lead { font-size: 1.05rem; font-weight: 700; }
+.format-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin: 0; }
+.format-tags span { padding: 0.1rem 0.5rem; border: 1px solid var(--edge); border-radius: var(--radius-s); font-size: 0.78rem; font-weight: 650; }
+.demo-card { display: flex; flex-direction: column; gap: 0.75rem; }
+.demo-name h3 { margin: 0 0 0.3rem; font-size: 1.25rem; font-weight: 720; letter-spacing: -0.01em; }
+.demo-figures { display: flex; margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--gridline); }
+.demo-figures .figure:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.demo-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; }
+.demo-actions button { display: inline-flex; align-items: center; gap: 0.45rem; }
+.demo-actions .nav-icon { width: 0.95rem; height: 0.95rem; }
+.song-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border: 1px solid var(--edge); border-radius: var(--radius-l); background: var(--surface); }
+.song-steps li { display: flex; gap: 0.9rem; padding: 1.1rem 1.25rem; border-inline-start: 1px solid var(--border); }
+.song-steps li:first-child { border-inline-start: 0; }
+.song-step-no { color: var(--muted); font-size: 2.4rem; font-weight: 780; font-stretch: 75%; letter-spacing: -0.02em; line-height: 1; }
+.song-step-text { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.song-step-text strong { font-size: 1rem; }
+.song-step-text > span:last-child { color: var(--muted); font-size: 0.88rem; }
+@container (max-width: 760px) {
+  .song-steps { grid-template-columns: minmax(0, 1fr); }
+  .song-steps li { border-inline-start: 0; border-top: 1px solid var(--border); }
+  .song-steps li:first-child { border-top: 0; }
+  .song-start h2 { font-size: 1.6rem; }
+}
+.setlists-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
+.setlists-empty h2 { margin: 0 0 0.2rem; font-size: 1.15rem; }
+.setlists-empty p { margin: 0; color: var(--muted); }
+.songs-note { margin: 0; color: var(--muted); font-size: 0.85rem; text-align: center; }
+.player-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.35rem 0 0; }
+/* The bars to play, in the strip: a button naming what is picked, opening the song's parts and exact From/To fields. */
+.range { position: relative; }
+button.range-open { display: inline-flex; align-items: baseline; gap: 0.45rem; max-width: 22rem; padding: 0.3rem 0.65rem; border-color: var(--edge); background: var(--surface); font-weight: 400; }
+.range-open strong { overflow: hidden; font-weight: 750; white-space: nowrap; text-overflow: ellipsis; }
+.range-open small { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.range-open small:empty { display: none; }
+.range-open .nav-icon { flex: none; align-self: center; width: 0.9rem; height: 0.9rem; color: var(--muted); }
+.range-pop { position: absolute; z-index: 30; top: calc(100% + 6px); inset-inline-start: 0; display: flex; flex-direction: column; width: min(22rem, calc(100vw - 2rem)); border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: 0 12px 28px -16px color-mix(in srgb, var(--shade) 45%, transparent); }
+.range-list { max-height: 18rem; margin: 0; padding: 4px; overflow-y: auto; list-style: none; }
+.range-list button, .range-list button:hover:not(:disabled) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; gap: 0.75rem; width: 100%; padding: 0.45rem 0.6rem; border: 0; background: none; text-align: start; font-weight: 550; box-shadow: none; }
+.range-list button:hover:not(:disabled), .range-list button:focus-visible { background: var(--sunken); }
+/* The part picked is lifted in ink, like a chosen tab: orange stays for Start. */
+.range-list button[aria-checked='true'] { background: var(--chosen); box-shadow: inset 0 0 0 1px var(--edge); }
+.range-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.range-name small { margin-inline-start: 0.25rem; color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.range-bars { color: var(--muted); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.range-level { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.range-level.good { color: var(--good); }
+.range-level.off { color: var(--off); }
+.range-level.miss { color: var(--miss); }
+.range-exact { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.75rem; border-top: 1px solid var(--gridline); color: var(--muted); font-size: 0.85rem; }
+/* Typed as the old strip's numbers were: bold figures on an underline. Arrow keys step them. */
+.range-exact input { width: 3.4rem; padding: 0.1rem 0; border: 0; border-bottom: 1.5px solid var(--edge); border-radius: 0; background: none; color: var(--ink); font-size: 1.1rem; font-weight: 750; font-stretch: 85%; text-align: center; font-variant-numeric: tabular-nums; }
+.range-exact input:hover { border-bottom-color: var(--axis); }
+.range-exact input:focus { outline: none; border-bottom-color: var(--ink); }
+.range-exact input:focus-visible { outline: none; box-shadow: 0 2px 0 var(--focus); }
+/* The tempo in the strip: the song's own BPM, or its range, stepped up and down in shares of the written tempo. */
+/* Tempo sits at the far end with Loop: the bars to play on the left, how to play them on the right. */
+.song-strip .strip-tempo { margin-inline-start: auto; }
+.song-strip .strip-tempo + .song-loop { margin-left: 0; }
+/* The reset beside − and +, round like them: dimmed at the written tempo, as bright as they are once it has changed. */
+.stepper button.tempo-reset { display: grid; place-items: center; margin-inline-start: 0.15rem; }
+.tempo-reset .nav-icon { width: 0.95rem; height: 0.95rem; }
+.song-tempo output > span { grid-area: 1 / 1; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
+.tempo-sizer { visibility: hidden; }
+.song-tempo output { display: inline-grid; justify-items: center; padding: 0 0.2rem; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The library as a rack: one grid for the heads and every row, so the columns line up. */
+.song-library { container-type: inline-size; }
+.song-library .song-head { gap: 0.5rem 0.9rem; }
+.song-count { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.song-head-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-inline-start: auto; }
+/* The order picked is lifted like a chosen tab, in ink: orange stays for the one thing to press. */
+/* Every column but the song's has a set width, so the heads and the rows, which are separate grids, line up exactly. */
+.rack { --grip: 0px; --rack: var(--grip) 4.25rem minmax(0, 1fr) minmax(0, 6.5rem) 3.75rem 5.75rem 2rem; }
+.rack.mine { --grip: 1.25rem; }
+.rack-head, .song-list.song-rack li { display: grid; grid-template-columns: var(--rack); align-items: center; column-gap: 0.85rem; }
+.rack-head { padding: 0 0.5rem 0.4rem; margin: 0.5rem -0.5rem 0; border-bottom: 1px solid var(--gridline); }
+.song-list.song-rack { border-top: 0; }
+.song-list.song-rack li { padding: 0.55rem 0.5rem; cursor: pointer; }
+.row-grip { display: flex; }
+.row-song { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.song-rack .song-pick, .song-rack .song-pick:hover:not(:disabled) { flex: none; padding: 0; min-width: 0; max-width: 100%; }
+.song-rack .song-pick strong { display: block; overflow: hidden; font-size: 1rem; white-space: nowrap; text-overflow: ellipsis; }
+.row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.55rem; color: var(--muted); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.row-meta .song-sig { font-size: 0.78rem; }
+.row-meta-bpm { display: none; }
+.row-strip { min-width: 0; }
+.row-bpm strong { font-size: 1.4rem; font-weight: 780; font-stretch: 75%; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.row-bpm small, .row-meta small { color: var(--muted); font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; }
+.row-end { display: flex; align-items: center; justify-content: flex-end; gap: 0.2rem; }
+.row-menu { position: relative; display: flex; }
+/* The library's order: quiet text beside Import, outlined only when hovered or open. Its list ticks the order in use
+   and says under each which way it runs. */
+button.sort-open { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.42rem 0.55rem 0.42rem 0.7rem; border-color: transparent; background: none; font-weight: 650; }
+button.sort-open:hover:not(:disabled), button.sort-open[aria-expanded='true'] { border-color: var(--edge); background: var(--surface); }
+.sort-label { color: var(--muted); font-weight: 500; }
+.sort-open .nav-icon { width: 1rem; height: 1rem; color: var(--muted); }
+.sort-menu .row-menu-pop { min-width: 13rem; }
+.sort-menu .row-menu-pop button, .sort-menu .row-menu-pop button:hover:not(:disabled) { align-items: flex-start; gap: 0.45rem; padding: 0.45rem 0.7rem 0.45rem 0.45rem; }
+.sort-tick { display: grid; place-items: center; flex: none; width: 1.1rem; height: 1.35rem; color: var(--ink); }
+.sort-tick .nav-icon { width: 1rem; height: 1rem; stroke-width: 2.4; }
+.sort-item { display: flex; flex-direction: column; gap: 0.05rem; }
+.sort-item small { color: var(--muted); font-size: 0.78rem; font-weight: 450; }
+.sort-menu button[aria-checked='true'] .sort-item > span { font-weight: 700; }
+button.row-more, button.row-more:hover:not(:disabled) { display: grid; place-items: center; width: 2rem; height: 2.3rem; padding: 0; border: 0; background: none; color: var(--muted); box-shadow: none; }
+button.row-more:hover:not(:disabled), button.row-more[aria-expanded='true'] { color: var(--ink); background: var(--sunken); }
+.row-more .nav-icon { width: 1.1rem; height: 1.1rem; }
+.row-menu-pop { position: absolute; z-index: 30; top: calc(100% + 4px); inset-inline-end: 0; display: flex; flex-direction: column; min-width: 9rem; padding: 4px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: 0 12px 28px -16px color-mix(in srgb, var(--shade) 45%, transparent); }
+.row-menu-pop button, .row-menu-pop button:hover:not(:disabled) { display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.45rem 0.6rem; border: 0; background: none; text-align: start; font-weight: 550; box-shadow: none; }
+.row-menu-pop button:hover:not(:disabled), .row-menu-pop button:focus-visible { background: var(--sunken); }
+.row-menu-pop button.danger { color: var(--miss); }
+.row-menu-pop .nav-icon { width: 1rem; height: 1rem; }
+.song-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; margin: 0.8rem 0 0; color: var(--muted); font-size: 0.82rem; }
+.song-foot span[title] { cursor: help; }
+@container (max-width: 560px) {
+  .rack { --rack: var(--grip) 3rem minmax(0, 1fr) auto 1.5rem; }
+  .rack-head, .row-strip, .row-bpm, .best-text small, .row-meta-bars { display: none; }
+  .song-list.song-rack li { column-gap: 0.55rem; padding-block: 0.6rem; }
+  .row-meta-bpm { display: inline; }
+  .song-rack .song-thumb { width: 3rem; height: 2.2rem; padding: 3px; }
+  /* A long title takes two lines here rather than losing its end. */
+  .song-rack .song-pick strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+  button.row-more, button.row-more:hover:not(:disabled) { width: 1.5rem; }
+  .song-head-end { width: 100%; }
+}
+
+/* The setlists as cards beside the library. */
+.setlists { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.setlists-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; min-height: 3.1rem; }
+.setlists-head h2 { margin: 0; font-size: 1.15rem; }
+.setlist-card { display: flex; flex-direction: column; gap: 0.75rem; }
+/* The whole card opens the setlist; Play and Delete are its own buttons. */
+.setlist-card { cursor: pointer; transition: border-color 0.12s; }
+.setlist-card:hover { border-color: var(--ink); }
+.setlist-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.setlist-card-name { min-width: 0; }
+.setlist-card-name h3 { margin: 0.25rem 0 0; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+/* The name opens the setlist, as Edit does. It stays the heading: no underline, no change on hover. */
+button.setlist-card-open, button.setlist-card-open:hover:not(:disabled), button.setlist-card-open:active:not(:disabled) { all: unset; cursor: pointer; }
+button.setlist-card-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.setlist-card-total { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; }
+.setlist-card-total strong { font-size: 2rem; font-weight: 780; font-stretch: 75%; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.setlist-card-songs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--gridline); }
+.setlist-card-songs li { display: flex; align-items: baseline; gap: 0.75rem; padding: 0.42rem 0; border-bottom: 1px solid var(--gridline); }
+.setlist-step { min-width: 1.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.setlist-card-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.setlist-card-length { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.setlist-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.setlist-card-actions .row-tool { margin-inline-start: auto; }
+/* Where a dragged song can land: a setlist card, or the place that starts a new one. Outlined in ink. */
+.setlist-card.dropping { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+button.setlist-drop { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 1.2rem 1rem; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-l); background: none; color: var(--muted); font-weight: 500; box-shadow: none; }
+button.setlist-drop strong { color: var(--ink); font-weight: 650; }
+button.setlist-drop:hover:not(:disabled), button.setlist-drop.dropping { border-color: var(--ink); background: var(--raised); }
 .song-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; margin-bottom: 0.6rem; }
 .song-head h2 { margin: 0; font-size: 1.15rem; }
 .song-errors { margin: 0.4rem 0 0; padding-left: 1.2rem; }
@@ -757,7 +1043,8 @@ span.chip[aria-pressed="true"], button.chip[aria-pressed="true"], button.chip[ar
 .song-strip .stepper button { background: var(--surface); }
 .song-loop { margin-left: auto; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: var(--radius-s); padding: 0.4rem 1rem; }
 .song-loop svg { width: 1.1rem; height: 1.1rem; }
-.song-loop[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* Loop on is filled in ink: orange is kept for Start, the one thing to press. */
+.song-loop[aria-pressed="true"], .song-loop[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .song-help { color: var(--muted); margin: 0.55rem 0 0.4rem; font-size: 0.9rem; }
 @media (max-width: 700px) { .song-loop { margin-left: 0; } .song-strip { gap: 0.6rem 1.1rem; } }
 
@@ -765,14 +1052,6 @@ span.chip[aria-pressed="true"], button.chip[aria-pressed="true"], button.chip[ar
 .title-edit { font: inherit; font-size: 1.1rem; font-weight: 700; color: var(--ink); background: transparent; flex: 1; min-width: 0; max-width: 28rem; padding: 0.2rem 0.45rem; margin-left: -0.2rem; border: 1px solid transparent; border-radius: var(--radius-s); cursor: text; text-overflow: ellipsis; }
 .title-edit:hover { border-color: var(--border); }
 .title-edit:focus { border-color: var(--accent); outline: none; background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
-.setlist-songs { list-style: none; counter-reset: setlist; margin: 0 0 0.6rem; padding: 0; border-top: 1px solid var(--gridline); }
-.setlist-songs li { counter-increment: setlist; display: flex; align-items: center; gap: 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--gridline); }
-.setlist-songs li::before { content: counter(setlist); color: var(--muted); min-width: 1.6ch; text-align: right; font-variant-numeric: tabular-nums; }
-.setlist-songs li[aria-current="true"] .song-pick strong, .song-pick[aria-current="true"] strong { color: var(--accent); }
-.setlist-songs .song-pick:disabled { cursor: default; opacity: 1; }
-.setlist-tools { display: flex; gap: 0.25rem; }
-.setlist-tools button { width: 2rem; height: 2rem; padding: 0; border-radius: 999px; line-height: 1; }
-.song-score ul.setlist-score { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
 
 /* The title row: the way back to the lists, then the name, which can be edited in place. */
 .song-title { display: flex; align-items: center; gap: 0.55rem; flex: 1; min-width: 0; }
@@ -816,11 +1095,11 @@ span.chip[aria-pressed="true"], button.chip[aria-pressed="true"], button.chip[ar
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* Adding songs to a setlist: a button beside the song count that opens the library just under it. */
-.setlist-head-end { display: flex; align-items: center; gap: 0.9rem; }
 .song-picker { position: relative; }
-.song-picker-open { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.8rem 0.35rem 0.6rem; border-radius: var(--radius-s); color: var(--accent); font-weight: 650; }
-.song-picker-open:hover:not(:disabled), .song-picker-open[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-soft); }
-.song-picker-open svg { width: 1rem; height: 1rem; }
+/* A plain + above the rows' trash cans, the same size, opening the library. */
+button.song-picker-open { width: 2rem; height: 2rem; }
+button.song-picker-open[aria-expanded='true'] { background: var(--sunken); color: var(--ink); }
+.song-picker-open .nav-icon { width: 1.1rem; height: 1.1rem; }
 .song-picker-pop { position: absolute; z-index: 20; top: calc(100% + 0.4rem); right: 0; width: min(26rem, calc(100vw - 2rem)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-l); box-shadow: var(--lift), 0 18px 40px -22px rgb(0 0 0 / 0.35); animation: picker-in 0.16s ease-out; overflow: hidden; }
 .song-picker-find { margin: 0.6rem 0.6rem 0.2rem; padding: 0.45rem 0.7rem; border-radius: var(--radius-s); }
 .song-picker-find:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -837,14 +1116,18 @@ span.chip[aria-pressed="true"], button.chip[aria-pressed="true"], button.chip[ar
 .song-picker-foot { display: flex; justify-content: flex-end; padding: 0.5rem 0.6rem; border-top: 1px solid var(--gridline); }
 @keyframes picker-in { from { opacity: 0; transform: translateY(-0.3rem); } }
 @media (prefers-reduced-motion: reduce) { .song-picker-pop { animation: none; } }
-@media (max-width: 560px) { .setlist-player .song-head { position: relative; } .song-picker { position: static; } .song-picker-pop { left: 0; right: 0; width: auto; } }
+@media (max-width: 560px) { .set-table { position: relative; } .song-picker { position: static; } .song-picker-pop { left: 0; right: 0; width: auto; } }
 
 /* The library in the person's own order: a grip at the start of each row, and the row being moved lifted off the list. */
 .song-grip { flex: none; display: grid; place-items: center; width: 1.5rem; height: 2rem; margin-right: -0.55rem; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--axis); cursor: grab; touch-action: none; }
 .song-grip:hover, .song-grip:focus-visible { color: var(--ink); background: var(--sunken); }
 .song-grip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .song-grip svg { width: 1rem; height: 1rem; }
-.song-library-list.dragging, .song-library-list.dragging .song-grip { cursor: grabbing; user-select: none; }
+.song-library-list.dragging, .song-library-list.dragging .song-grip, .set-songs.dragging, .set-songs.dragging .song-grip { cursor: grabbing; user-select: none; }
+/* In a setlist the grip sits before the number, and the row being moved is lifted off the list. */
+.set-grip .song-grip { width: 1.25rem; margin: 0 0 0 -0.3rem; }
+.set-songs li.lifted { position: relative; z-index: 1; border-radius: var(--radius-s); border-bottom-color: transparent; background: var(--surface); box-shadow: var(--lift), 0 10px 24px -14px rgb(0 0 0 / 0.35); }
+.set-songs li.lifted .song-grip { color: var(--ink); }
 .song-library-list li.lifted { position: relative; z-index: 1; border-radius: var(--radius-s); border-bottom-color: transparent; background: var(--surface); box-shadow: var(--lift), 0 10px 24px -14px rgb(0 0 0 / 0.35); }
 .song-library-list li.lifted .song-grip { color: var(--accent); }
 
