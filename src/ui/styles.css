@@ -30,8 +30,8 @@
   --series: #b64103;
   --good: #017c6d;
   --off: #8f6a00;
-  --miss: #c0174a;
-  /* Timing feedback, told apart by more than red and green: teal on time, ochre late, crimson missed, purple extra. */
+  --miss: #ac0216;
+  /* Timing feedback, told apart by more than red and green: teal on time, ochre late, red missed, purple extra. Missed is darker than the accent in light mode, so it holds apart for colour-blind players. */
   --extra: #7d3cc1;
   /* Unused until early and late are graded apart. */
   --early: #437fd6;
@@ -52,7 +52,7 @@
   /* Skill tiles, from locked to mastered. */
   --t-locked: #e7e6e4;
   --t-new: #fdfdfc;
-  --t-weak: #ef7f84;
+  --t-weak: #f87e77;
   --t-fair: #fec8a1;
   --t-good: #b3e3d9;
   --t-mastered: #60bbaa;
@@ -95,7 +95,7 @@
     --series: #ff801f;
     --good: #6ae6be;
     --off: #fcd513;
-    --miss: #ff4d5e;
+    --miss: #fa5153;
     --extra: #c082f0;
     --early: #8dbeff;
     --focus: #70b8ff;
@@ -109,7 +109,7 @@
     --tom2: #d37aa1;
     --floor: #b077b3;
     --kick: #db664d;
-    --t-weak: #dd7f7a;
+    --t-weak: #ec7069;
     --t-fair: #d7bd52;
     --t-good: #93ccb7;
     --t-mastered: #3eaf8d;
@@ -142,7 +142,7 @@
   --series: #ff801f;
   --good: #6ae6be;
   --off: #fcd513;
-  --miss: #ff4d5e;
+  --miss: #fa5153;
   --extra: #c082f0;
   --early: #8dbeff;
   --focus: #70b8ff;
@@ -156,7 +156,7 @@
   --tom2: #d37aa1;
   --floor: #b077b3;
   --kick: #db664d;
-  --t-weak: #dd7f7a;
+  --t-weak: #ec7069;
   --t-fair: #d7bd52;
   --t-good: #93ccb7;
   --t-mastered: #3eaf8d;
